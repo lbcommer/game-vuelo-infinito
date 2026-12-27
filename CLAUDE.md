@@ -1,0 +1,51 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+"Vuelo infinito" is a browser flight game (Three.js, WebGL2, raw GLSL) over an endless procedurally generated world. UI text, code comments, commit messages and docs are in Spanish; keep them that way.
+
+## Commands
+
+```sh
+npm install
+npm run build        # bundles src/ into index.html (minified) and dist/vuelo.html
+npm run dev          # same, unminified; one-shot build, not a server or watcher
+npx serve .          # play it
+node herramientas/capturas.cjs herramientas/ejemplo.json   # scripted screenshots to dist/capturas/ (needs Playwright)
+node herramientas/iconos.cjs                               # regenerates favicon and home-screen icons (needs Playwright)
+```
+
+There are no tests and no linter. Verify changes by building and taking screenshots.
+
+- The root `index.html` is generated **and committed**. Edit `src/` (the page template is `src/index.html`), then run `npm run build` and commit the result. `npm run dev` also overwrites the root `index.html`, so do a normal build before committing.
+- `dist/` is git-ignored. `dist/vuelo.html` is the same page without doctype or head tags, for publishing as a Claude artifact. The doctype, viewport and icon tags live in `build.mjs`.
+
+### Screenshots and scripted checks
+
+`capturas.cjs` opens the built root `index.html` (so build first) with software WebGL, and runs a list of jobs from a JSON file: `{name, w, h, dpr, q, url, js, nos}`. `js` runs with `N` = `window.NAVE`, the debug handle exported at the end of `src/main.js`; a returned value is printed, and `nos` skips the screenshot. Shader compile errors and page errors are printed to the console. Keep jobs that share size, quality and URL next to each other so the page is reused; small sizes with `q: "movil"` render much faster.
+
+Useful on `NAVE`: `tod` (hour), `jump({x,z,yaw,agl,...})`, `setMode('fuera'|'cabina'|'mapa')`, `custom` (free camera), `sim(seconds)` (fly without drawing), `frame(dt)`, `shot()` (draw one fully synchronous frame), `scan(cx,cz,tx)` (sample a 256×256 area of the world to find places).
+
+URL parameters: `q=movil|alta` (quality preset), `hora=17.5`, `mundo=<key in WORLDS>`, `auto` (autopilot), `shot` (no main loop; draw only through `NAVE`).
+
+## Architecture
+
+**A world is data.** `src/worlds.js` holds parameter objects (seed, biome bias, colours, atmosphere, start). They become uniforms, and all terrain comes from one GLSL function, `world(vec2 p)` in `glsl_terrain.js`. It returns `(height, erosion, packed biome weights, cold)`. Height below 0 is water. Biome order is always dunes, canyon, mountain, jungle; the last three are packed 8 bits each in the third channel and dunes is the remainder. `sample()` in `main.js` unpacks this format on the CPU, so change both sides together.
+
+**The CPU has no terrain function.** Every height the game logic needs is read back from the GPU. `doProbe` renders `world()` to a 64×64 patch (10 m per texel) ahead of the ship, and `sample(x,z)` interpolates it for collision, terrain avoidance, dust, camera clearance and zone name. It is only valid near the ship (it clamps at the edges). The map and `scan` use the same `GEN_PROBE` shader. Readbacks are async in the main loop and synchronous when drawing with `shot()`; the `sync`/`snap` arguments select this.
+
+**Terrain is a clipmap** (`terrain.js`). `L` concentric levels, each twice the size of the previous one, are stored as layers of three toroidal array textures: height (`uH`), normal/erosion/curvature (`uNrm`) and sun shadow/occlusion (`uLit`). When the ship moves, only the newly exposed strips are regenerated, in the order height, normal, light. Light is also refreshed continuously in bands, because the sun moves. Shaders declare per-level arrays of 10, which caps `L`. `world()` drops octaves too small for the level's `uTexel` through `oct()`.
+
+**Coordinates.** `st` (ship state) and dust are in absolute world metres, in JS doubles. Everything drawn is relative to `terr.origin`, which snaps along with the ship, so subtract the origin before handing positions to a shader. Shaders that need stable world patterns get wrapped offsets such as `uWp` (origin mod 4096) and `uCloudO`.
+
+**Shared uniforms.** `S` in `main.js` is one object of uniforms spread into almost every material, so updating `S.x.value` reaches all of them. The matching GLSL declarations are in `COMMON` (sky, light, haze) and `CLIP` (clipmap access) in `glsl_scene.js`. Materials are `RawShaderMaterial` with GLSL3; the ship and cockpit (`ship.js`) mostly use standard Three.js materials.
+
+**Frame** (`draw` in `main.js`): sky table, sun and exposure (`updateSky`) → clipmap update → ship shadow and probe → camera (`place`) → world scene → clear depth → ship scene with its own near-plane camera (`camIn`) → bloom and final tone mapping (`post`). Map mode skips the scene and draws `MAP_FRAG` plus a 2D canvas overlay (`#ov`). Trees and rocks are an instanced grid around the camera, placed on the terrain in the vertex shader. Cockpit screens and HUD are 2D canvases used as textures.
+
+**Quality.** The `PRE` presets in `main.js` (`movil`, `alta`) set clipmap size, MSAA, pixel ratio and vegetation density; the main loop also adjusts render scale to the measured frame time. Check visual changes in both presets, since `movil` also compiles the terrain shader with different defines.
+
+**Sound** (`audio.js`) is fully synthesized with Web Audio and driven each frame by `st`.
+
+## Status
+
+First prototype. Frame rate, sound and tilt control are still unverified on a real iPhone (tilt needs HTTPS). Known weak spots: trees seen very close, and some rivers that get cut off.
