@@ -48,6 +48,7 @@ npm run build   # genera index.html
 | `src/ship.js` | Nave, cabina, árboles y rocas |
 | `src/audio.js` | Motor, viento y ambiente, todo sintetizado |
 | `src/main.js` | Vuelo, cámaras, mandos y bucle principal |
+| `herramientas/iconos.cjs` | Genera el favicon y el icono para la pantalla de inicio (requiere Playwright) |
 | `herramientas/capturas.cjs` | Capturas automáticas (requiere Playwright instalado) |
 
 ## Estado

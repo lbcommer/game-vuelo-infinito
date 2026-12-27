@@ -12,5 +12,5 @@ const page = fs.readFileSync('src/index.html', 'utf8')
 
 fs.mkdirSync('dist', { recursive: true });
 fs.writeFileSync('dist/vuelo.html', page);
-fs.writeFileSync('index.html', `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">\n${page}`);
+fs.writeFileSync('index.html', `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="favicon.svg" type="image/svg+xml"><link rel="icon" href="favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="apple-touch-icon.png"><meta name="theme-color" content="#0d0b0a">\n${page}`);
 console.log(`index.html: ${Math.round(page.length / 1e3)} KB`);
