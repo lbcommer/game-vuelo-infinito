@@ -222,7 +222,7 @@ void main(){
 
 // ---------- vegetación y rocas instanciadas: rejilla infinita alrededor de la cámara, apoyada en el relieve de la GPU
 export const PLANT_VERT = HEAD + CLIP + /* glsl */`
-in vec3 position; in vec3 normal; in vec2 iCell; in vec3 color; in vec2 uv; out vec2 vU; uniform mat4 projectionMatrix, viewMatrix; uniform vec3 uCam; uniform vec2 uGridO, uGridIdx; uniform float uStep, uGridN, uCurv, uR0, uR1; uniform int uKind; uniform float uTime;
+in vec3 position; in vec3 normal; in vec2 iCell; in vec3 color; in vec2 uv; out vec2 vU; uniform mat4 projectionMatrix, viewMatrix; uniform vec3 uCam; uniform vec2 uGridO, uGridIdx; uniform float uStep, uGridN, uCurv, uR0, uR1; uniform int uKind; uniform float uTime; uniform int uNC; uniform vec3 uClear[10]; // uClear: claros alrededor de los objetivos (x, z, radio)
 out vec3 vP; out vec3 vN; out vec3 vC; out vec2 vL; flat out float vR; flat out float vCold; out float vMist;
 uvec2 pcg2(uvec2 v){ v=v*1664525u+1013904223u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; v.x+=v.y*1664525u; v.y+=v.x*1664525u; v^=v>>16u; return v; }
 vec2 h2(ivec2 p,uint s){ return vec2(pcg2(uvec2(p)+uvec2(s*7919u,s*104729u))>>8u)/16777216.0; }
@@ -236,6 +236,7 @@ void main(){
   else if(uKind==1){ float cl=smoothstep(-0.2,0.5,sin(rel.x*0.004+float(id.y)*0.0)+sin(rel.y*0.0051)); float d=(b.y*smoothstep(720.0,380.0,h+(r3.x-0.5)*220.0)*0.95+b.z*t.a*0.6)*smoothstep(0.62,0.78,gN.y)*step(3.0,h); s=step(r2.x,d*(0.55+0.45*cl))*step(0.12,d)*mix(0.55,1.35,r2.y); }
   else { float d=(b.x*0.50*smoothstep(0.72,0.95,gN.y)+b.y*0.35+wD*0.004); s=step(r2.x,d)*mix(0.18,1.0,pow(r2.y,5.0))*1.0; }
   s*=1.0-smoothstep(uR1*0.80,uR1,dist); if(uR0>0.0) s*=smoothstep(uR0*0.85,uR0,dist);
+  if(s>=0.01) for(int k=0;k<uNC;k++) if(distance(rel,uClear[k].xy)<uClear[k].z) s=0.0;
   if(s<0.01){ gl_Position=vec4(2.0,2.0,2.0,0.0); vP=vN=vC=vec3(0.0); vU=vec2(-1.0); vL=vec2(0.0); vR=0.0; vCold=0.0; vMist=0.0; return; }
   float a=r3.y*6.2831853; float c=cos(a), si=sin(a); vec3 p=position; vec3 nn=normal;
   if(uKind==2){ p*=vec3(1.0,0.6+0.6*r3.x,0.8+0.4*r.x); }

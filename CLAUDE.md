@@ -24,7 +24,7 @@ There are no tests and no linter. Verify changes by building and taking screensh
 
 `capturas.cjs` opens the built root `index.html` (so build first) with software WebGL, and runs a list of jobs from a JSON file: `{name, w, h, dpr, q, url, js, nos}`. `js` runs with `N` = `window.NAVE`, the debug handle exported at the end of `src/main.js`; a returned value is printed, and `nos` skips the screenshot. Shader compile errors and page errors are printed to the console. Keep jobs that share size, quality and URL next to each other so the page is reused; small sizes with `q: "movil"` render much faster.
 
-Useful on `NAVE`: `tod` (hour), `jump({x,z,yaw,agl,...})`, `setMode('fuera'|'cabina'|'mapa')`, `custom` (free camera), `sim(seconds)` (fly without drawing), `frame(dt)`, `shot()` (draw one fully synchronous frame), `scan(cx,cz,tx)` (sample a 256×256 area of the world to find places).
+Useful on `NAVE`: `tod` (hour), `jump({x,z,yaw,agl,...})`, `setMode('fuera'|'cabina'|'mapa')`, `custom` (free camera), `sim(seconds)` (fly without drawing), `frame(dt)`, `begin('libre'|'misiones')`, `exit()`, `pause(bool)`, `mis` (the missions object: `mis.start(n)`, `mis.fire()`, `mis.step(dt, true)`), `shot()` (draw one fully synchronous frame), `scan(cx,cz,tx)` (sample a 256×256 area of the world to find places).
 
 URL parameters: `q=movil|alta` (quality preset), `hora=17.5`, `mundo=<key in WORLDS>`, `auto` (autopilot), `shot` (no main loop; draw only through `NAVE`).
 
@@ -42,10 +42,14 @@ URL parameters: `q=movil|alta` (quality preset), `hora=17.5`, `mundo=<key in WOR
 
 **Frame** (`draw` in `main.js`): sky table, sun and exposure (`updateSky`) → clipmap update → ship shadow and probe → camera (`place`) → world scene → clear depth → ship scene with its own near-plane camera (`camIn`) → bloom and final tone mapping (`post`). Map mode skips the scene and draws `MAP_FRAG` plus a 2D canvas overlay (`#ov`). Trees and rocks are an instanced grid around the camera, placed on the terrain in the vertex shader. Cockpit screens and HUD are 2D canvases used as textures.
 
+**Game modes** (`main.js`): `begin('libre'|'misiones')` leaves the menu, `exit()` returns to it, and `setPause` freezes the loop (nothing is stepped or drawn; the last frame stays on the canvas). Behind the menu the ship flies itself.
+
+**Missions** (`missions.js`, `targets.js`, `glsl_missions.js`). `Missions` owns targets, missiles, particles (`Fx`), aiming markers and map icons; everything is a no-op while `mis.on` is false, so free flight is unaffected. `KINDS` in `targets.js` is the single table of target types (hit points, radii, flat ground needed, geometry, names); adding a type means an entry there plus an icon in `mapIcon`. Positions follow the same absolute/origin split as the ship. Since `sample()` only works near the ship, target sites and missile terrain-following read `world()` at arbitrary points through `GEN_POINTS`. Targets take their ground height from the clipmap in the vertex shader, so they sit on whatever level is drawn; their shadows are the same mesh projected onto the terrain, using the stencil buffer to avoid double darkening. `uClear`/`uNC` keep trees and rocks off target sites (at most 10, the array size). The `#ov` canvas is shared by the map overlay and the markers.
+
 **Quality.** The `PRE` presets in `main.js` (`movil`, `alta`) set clipmap size, MSAA, pixel ratio and vegetation density; the main loop also adjusts render scale to the measured frame time. Check visual changes in both presets, since `movil` also compiles the terrain shader with different defines.
 
 **Sound** (`audio.js`) is fully synthesized with Web Audio and driven each frame by `st`.
 
 ## Status
 
-First prototype. Frame rate, sound and tilt control are still unverified on a real iPhone (tilt needs HTTPS). Known weak spots: trees seen very close, and some rivers that get cut off.
+First prototype. Frame rate, sound and tilt control are still unverified on a real iPhone, missions included (tilt needs HTTPS). Known weak spots: trees seen very close, and some rivers that get cut off.

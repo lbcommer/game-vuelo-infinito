@@ -1,6 +1,6 @@
 # Vuelo infinito
 
-Juego de navegador para volar por placer: una nave pequeña y afilada sobre un mundo que se genera sin fin, con dunas, cañones, montañas, nieve y selva. Sin objetivos ni armas por ahora.
+Juego de navegador para volar por placer: una nave pequeña y afilada sobre un mundo que se genera sin fin, con dunas, cañones, montañas, nieve y selva. Se puede volar sin más o cumplir misiones.
 
 ![Atardecer sobre las dunas](capturas/01_atardecer_dunas.jpg)
 
@@ -8,6 +8,7 @@ Juego de navegador para volar por placer: una nave pequeña y afilada sobre un m
 |---|---|
 | ![Cañón](capturas/02_canon.jpg) | ![Cabina](capturas/03_cabina.jpg) |
 | ![Selva](capturas/04_selva.jpg) | ![Montañas nevadas](capturas/05_montanas_nevadas.jpg) |
+| ![Misión: ataque a una fábrica](capturas/10_mision.jpg) | ![Objetivos en el mapa](capturas/11_mapa_objetivos.jpg) |
 
 ## Jugar
 
@@ -19,11 +20,29 @@ npx serve .
 
 El control por inclinación del iPhone necesita HTTPS. Sin él, se pilota arrastrando el dedo.
 
+### Modos
+
+- **Vuelo libre**: explorar sin objetivos.
+- **Misiones**: cada misión coloca objetivos por el mundo y los marca en el mapa. La nave lleva cuatro misiles que se reponen solos. A menos de 2,2 km, el blanco más centrado se fija al cabo de un instante y el misil lo sigue; sin blanco fijado, sale recto. Al terminar una misión empieza la siguiente, con más objetivos.
+
+| Objetivo | Misiles que aguanta |
+|---|---|
+| Tanque | 1 |
+| Radar | 1 |
+| Silo de misiles | 2 |
+| Fábrica | 3 |
+
+La pausa permite continuar, reiniciar la misión o salir al menú. El juego también se pausa solo al cambiar de pestaña o de aplicación.
+
+### Mandos
+
 | Acción | Ordenador | Móvil o tableta |
 |---|---|---|
 | Girar, subir y bajar | Flechas o WASD, o arrastrar el ratón | Inclinar el móvil o arrastrar el dedo |
 | Acelerar | Mayúsculas | Botón Acelerar |
 | Frenar | Espacio | Botón Frenar |
+| Lanzar un misil (misiones) | F, o el botón derecho del ratón | Botón Misil |
+| Pausa | Esc o P, o el botón | Botón Pausa |
 | Cambiar de cámara | C, o los botones | Botones Exterior, Cabina y Mapa |
 | Adelantar una hora | T | |
 | Ampliar el mapa | Rueda del ratón | Pellizcar |
@@ -45,6 +64,9 @@ npm run build   # genera index.html
 | `src/glsl_terrain.js` | Generación del relieve en la GPU, sombras y texturas de detalle |
 | `src/terrain.js` | Relieve por niveles concéntricos que se rellena según avanza la nave |
 | `src/glsl_scene.js` | Cielo, terreno, vegetación, agua, polvo, mapa y revelado final |
+| `src/missions.js` | Misiones: colocación de objetivos, misiles, explosiones y marcadores |
+| `src/targets.js` | Tipos de objetivo, su geometría y sus iconos del mapa |
+| `src/glsl_missions.js` | Dibujo de objetivos, sombras, fuego y humo |
 | `src/ship.js` | Nave, cabina, árboles y rocas |
 | `src/audio.js` | Motor, viento y ambiente, todo sintetizado |
 | `src/main.js` | Vuelo, cámaras, mandos y bucle principal |
@@ -57,4 +79,4 @@ Primer prototipo. Pendiente de comprobar en un iPhone real: fluidez, sonido y co
 
 Puntos flojos conocidos: los árboles vistos muy de cerca y algunos ríos que se cortan.
 
-Ideas para más adelante: generador de mundos, objetivos que destruir y competición contrarreloj.
+Ideas para más adelante: generador de mundos, defensas enemigas y competición contrarreloj.
