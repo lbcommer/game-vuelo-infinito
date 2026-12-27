@@ -22,6 +22,8 @@ export class Sound {
     this.jun = g(0, this.muf); const ins = f('bandpass', 5200, 14, g(.5, this.jun)); const am = c.createGain(); am.gain.value = .5; am.connect(ins); noise(wh, 1, am); const lfo = c.createOscillator(); lfo.type = 'square'; lfo.frequency.value = 17; lfo.connect(g(.4, am.gain)); lfo.start(); this.nextBird = 0;
     // lluvia: siseo general y repiqueteo en el fuselaje
     this.rai = g(0, this.muf); noise(wh, .8, f('bandpass', 3300, .4, this.rai)); this.pat = g(0, this.muf); noise(wh, .34, f('bandpass', 950, .7, this.pat));
+    // tormenta de arena: rugido grave y granos contra el casco
+    this.are = g(0, this.muf); noise(pk, 1, f('bandpass', 240, .6, this.are)); this.gra = g(0, this.muf); noise(wh, .7, f('highpass', 4200, .5, this.gra));
     // eco de cañón
     const dl = c.createDelay(1); dl.delayTime.value = .27; const fb = g(.42, dl); const df = f('lowpass', 1500, .4, fb); dl.connect(df); this.echo = g(0, dl); this.eng.connect(this.echo); this.jet.connect(this.echo); df.connect(g(.8, this.master));
   }
@@ -44,8 +46,8 @@ export class Sound {
     k(this.muf.frequency, this.inside ? 1500 : 17000); const f = 46 + 58 * v + 34 * th + 26 * s.boost; for (const [o, m] of this.osc) k(o.frequency, f * m, .18);
     k(this.engF.frequency, 190 + 620 * th + 1500 * s.boost); k(this.eng.gain, .10 + .10 * th + .10 * s.boost); k(this.jetF.frequency, 260 + 520 * th + 900 * s.boost); k(this.jet.gain, .25 + .55 * th + .9 * s.boost); k(this.rum.gain, .35 * th + 1.1 * s.boost + .7 * s.prox); k(this.whO.frequency, 900 + 1500 * v + 700 * th, .3); k(this.whi.gain, .006 + .008 * th);
     k(this.winF.frequency, 380 + 900 * v + 260 * slow + 300 * Math.abs(s.roll)); k(this.win.gain, (.25 + 1.0 * v * v) * (1 + .5 * s.prox) * (1 + .25 * slow) + .35 * Math.abs(s.roll) * v);
-    k(this.howF.frequency, 380 + 130 * slow + 160 * v, .4); k(this.howF2.frequency, 640 + 190 * Math.sin(T * .53) + 200 * v, .4); k(this.how.gain, (M * .9 + s.cold * 1.3 + (s.snow || 0) * .9 + C * .6 * low + alt * .4) * (.7 + .5 * slow), .4);
-    k(this.san.gain, D * (1 - s.cold) * low * (.020 + .035 * v) * (1 + .6 * slow), .3); k(this.jun.gain, J * (1 - s.cold) * low * .35 * (1 - .9 * (s.rain || 0)), .6); k(this.rai.gain, (s.rain || 0) * (.05 + .05 * v) * (this.inside ? .8 : 1), .5); k(this.pat.gain, (s.rain || 0) * (this.inside ? .22 : .05), .5); k(this.echo.gain, C * low * .5, .4);
+    k(this.howF.frequency, 380 + 130 * slow + 160 * v, .4); k(this.howF2.frequency, 640 + 190 * Math.sin(T * .53) + 200 * v, .4); k(this.how.gain, (M * .9 + s.cold * 1.3 + (s.snow || 0) * .9 + (s.sand || 0) * 1.3 + C * .6 * low + alt * .4) * (.7 + .5 * slow), .4);
+    k(this.san.gain, D * (1 - s.cold) * low * (.020 + .035 * v) * (1 + .6 * slow), .3); k(this.jun.gain, J * (1 - s.cold) * low * .35 * (1 - .9 * (s.rain || 0)), .6); k(this.rai.gain, (s.rain || 0) * (.05 + .05 * v) * (this.inside ? .8 : 1), .5); k(this.pat.gain, (s.rain || 0) * (this.inside ? .22 : .05), .5); k(this.are.gain, (s.sand || 0) * (.8 + .35 * slow), .5); k(this.gra.gain, (s.sand || 0) * (.03 + .03 * v) * (1 + .5 * slow), .4); k(this.echo.gain, C * low * .5, .4);
     if (J * low > .3 && !(s.rain > .2) && T > this.nextBird) { this.nextBird = T + .3 + Math.random() * 2; this.bird(); }
   }
 }

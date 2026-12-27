@@ -14,9 +14,9 @@ void main(){
 }
 `;
 export const PRECIP_FRAG = HEAD + /* glsl */`
-in vec2 vQ; in float vA; flat in float vS; out vec4 o; uniform vec3 uAmbUp, uKeyCol;
+in vec2 vQ; in float vA; flat in float vS; out vec4 o; uniform vec3 uAmbUp, uKeyCol, uTint;
 // con suavizado de bordes, vQ puede salirse de [-1,1] en trazos muy finos
-void main(){ vec2 q=clamp(abs(vQ),0.0,1.0); float a=vA*(1.0-0.75*q.y*q.y)*(vS>0.5?1.0-q.x*q.x*q.x*q.x:1.0-0.8*q.x); vec3 c=(uAmbUp*1.25+uKeyCol*0.12)*(vS>0.5?1.15:1.25); o=vec4(c*a,a); }
+void main(){ vec2 q=clamp(abs(vQ),0.0,1.0); float a=vA*(1.0-0.75*q.y*q.y)*(vS>0.5?1.0-q.x*q.x*q.x*q.x:1.0-0.8*q.x); vec3 c=(uAmbUp*1.25+uKeyCol*0.12)*(vS>0.5?vec3(1.15):1.25*uTint); o=vec4(c*a,a); }
 `;
 // Rayo: cinta de cara a la cámara, con un grosor mínimo en píxeles para que se vea de lejos
 export const BOLT_VERT = HEAD + /* glsl */`
@@ -27,3 +27,6 @@ export const BOLT_FRAG = HEAD + /* glsl */`
 in float vX; in float vB; out vec4 o; uniform float uI;
 void main(){ float x=clamp(1.0-abs(vX),0.0,1.0); o=vec4(vec3(0.62,0.74,1.0)*uI*vB*(x*x*1.0+pow(x,6.0)*3.0),0.0); }
 `;
+// Cristal de la cabina: no pinta nada, solo deja en el alfa la marca de dónde hay cristal a la vista; las gotas salen en el revelado
+export const GLASS_VERT = HEAD + `in vec3 position; uniform mat4 projectionMatrix; void main(){ gl_Position=projectionMatrix*vec4(position.xy*14.0,-2.4,1.0); }`;
+export const GLASS_FRAG = HEAD + `out vec4 o; void main(){ o=vec4(0.0,0.0,0.0,8.0); }`;

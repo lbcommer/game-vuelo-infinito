@@ -32,6 +32,7 @@ const S = {
   uSandA: col(W.sandA), uSandB: col(W.sandB), uRock: col(W.rock), uLeafA: col(W.leafA), uLeafB: col(W.leafB), uWaterC: col(W.water), uWp: { value: new THREE.Vector2() },
   uShip: { value: new V3() }, uShipInv: { value: new THREE.Matrix3() }, uShipOn: { value: 1 }, uTurb: { value: W.turb }, uRay: { value: new V3(...W.ray) }, uCamY: { value: 300 },
   uGloom: { value: 0 }, uMurk: { value: 0 }, uWet: { value: 0 }, uPowder: { value: 0 }, uBolt: { value: new THREE.Vector4(0, 700, 0, 0) },
+  uSand: { value: 0 }, uSandW: { value: new THREE.Vector4(0, -1, 1e5, 1e5) }, uSandO: { value: new V3() }, uSandC: { value: new V3(...W.sandB).multiplyScalar(1.45) }, uBow: { value: 0 },
   uGlow: { value: 1 }, uNC: { value: 0 }, uClear: { value: Array.from({ length: 10 }, () => new V3()) },
 };
 
@@ -93,6 +94,8 @@ const st = { x: 0, y: 700, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 150, thr: .5,
 function sunAt(h) { const a = (h - 6) / 12 * Math.PI, la = W.lat; return new V3(-Math.cos(a), Math.sin(a) * Math.cos(la), Math.sin(a) * Math.sin(la)).normalize(); }
 // luz del cielo despejado, tal como se lee de la GPU; el tiempo y los relámpagos se aplican después
 const skyUp = new V3(), skyHor = new V3(), gloomy = (v, g = wx.gloom) => { const l = (v.x * .2126 + v.y * .7152 + v.z * .0722) * .62, k = g * .92; return v.set(lerp(v.x, l * .93, k), lerp(v.y, l, k), lerp(v.z, l * 1.08, k)); };
+// dentro de la tormenta de arena la luz llega teñida
+const sandy = (v, m) => { const l = v.x * .2126 + v.y * .7152 + v.z * .0722, c = S.uSandC.value, k = wx.dust * .85; return v.set(lerp(v.x, l * c.x * m, k), lerp(v.y, l * c.y * m, k), lerp(v.z, l * c.z * m, k)); };
 function readLight(sync) {
   const up = skyUp, ho = skyHor; const run = sel => { AMB.uniforms.uSel.value = sel; fsq.draw(AMB, ambRT); };
   if (sync) { run(0); renderer.readRenderTargetPixels(ambRT, 0, 0, 1, 1, px4); up.set(px4[0], px4[1], px4[2]); run(1); renderer.readRenderTargetPixels(ambRT, 0, 0, 1, 1, px4); ho.set(px4[0], px4[1], px4[2]); return; }
@@ -103,7 +106,7 @@ function updateSky(sync) {
   S.uNight.value = 1 - ss(-.20, -.03, s.y); S.uCamY.value = st.y; fsq.draw(lutMat, lut);
   const day = s.y > -.055; if (day) { S.uKey.value.copy(s); if (s.y < .012) { S.uKey.value.y = .012; S.uKey.value.normalize(); } const T0 = extc(odTo(st.y, Math.max(s.y, -.005))); const f = ss(-.055, .015, s.y); S.uKeyCol.value.set(...T0.map(x => 20 * Math.exp(-x) * f)); }
   else { S.uKey.value.copy(S.uMoon.value); const f = ss(-.055, -.16, s.y); S.uKeyCol.value.set(.085, .110, .160).multiplyScalar(f); }
-  readLight(sync); gloomy(S.uAmbUp.value.copy(skyUp)); gloomy(S.uAmbHor.value.copy(skyHor)); gloomy(S.uKeyCol.value, wx.gloom * .6).multiplyScalar(1 - lerp(.86, .55, S.uNight.value) * wx.gloom);
+  readLight(sync); gloomy(S.uAmbUp.value.copy(skyUp)); gloomy(S.uAmbHor.value.copy(skyHor)); gloomy(S.uKeyCol.value, wx.gloom * .6).multiplyScalar(1 - lerp(.86, .55, S.uNight.value) * wx.gloom); if (wx.dust > 0) { sandy(S.uAmbUp.value, 1.35); sandy(S.uAmbHor.value, 1.35); sandy(S.uKeyCol.value, .42); }
   const gA = [.36, .23, .15].map((d, i) => lerp(d, [.06, .075, .035][i], st.bio[3]) * (1 - st.cold) + .7 * st.cold), k = S.uKeyCol.value, a = S.uAmbUp.value; S.uBounce.value.set(...[0, 1, 2].map(i => gA[i] * (k.getComponent(i) * .3183 * Math.max(S.uKey.value.y, 0) * .55 + a.getComponent(i))));
   const L = v => v.x * .2126 + v.y * .7152 + v.z * .0722, avg = L(k) * .3183 * .26 * clamp(S.uKey.value.y * .8 + .28, 0, 1) + L(a) * .22 + L(S.uAmbHor.value) * .14; const e = .30 / Math.pow(avg + .0012, .80) * (1 - .15 * wx.gloom * (1 - S.uNight.value)); exposure = sync ? e : lerp(exposure, e, .06);
   skyU.uStar.value.setFromMatrix4(new THREE.Matrix4().makeRotationAxis(new V3(.3, .8, .5).normalize(), tod / 24 * 6.2832));
@@ -163,7 +166,7 @@ function drawPit(t, sync) {
 }
 
 // ---------- revelado
-let RT, bloom = [], VW = 1, VH = 1, DPR = 1; const down = raw(G.POST_DOWN, { uTex: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } }), upM = raw(G.POST_UP, { uTex: { value: null }, uPx: { value: new THREE.Vector2() } }, T.VERT_FS, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), fin = raw(G.POST_FINAL, { uTex: { value: null }, uBloom: { value: null }, uExp: { value: 1 }, uT0: { value: 0 }, uSat: { value: 1.06 }, uAsp: { value: 1 }, uTint: { value: new V3(1.02, 1, .985) } });
+let RT, bloom = [], VW = 1, VH = 1, DPR = 1; const down = raw(G.POST_DOWN, { uTex: { value: null }, uPx: { value: new THREE.Vector2() }, uFirst: { value: 0 } }), upM = raw(G.POST_UP, { uTex: { value: null }, uPx: { value: new THREE.Vector2() } }, T.VERT_FS, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), fin = raw(G.POST_FINAL, { uTex: { value: null }, uBloom: { value: null }, uExp: { value: 1 }, uT0: { value: 0 }, uSat: { value: 1.06 }, uAsp: { value: 1 }, uTint: { value: new V3(1.02, 1, .985) }, uDrops: { value: 0 }, uTime: S.uTime });
 let scale = 1;
 function resize() {
   VW = innerWidth; VH = innerHeight; DPR = Math.min(devicePixelRatio || 1, PRE.dpr) * scale; renderer.setPixelRatio(DPR); renderer.setSize(VW, VH, false); const w = Math.floor(VW * DPR), h = Math.floor(VH * DPR);
@@ -173,14 +176,14 @@ let dirty = false; addEventListener('resize', () => { resize(); dirty = true; })
 function post() {
   let src = RT; bloom.forEach((b, i) => { down.uniforms.uTex.value = src.texture; down.uniforms.uPx.value.set(1 / src.width, 1 / src.height); down.uniforms.uFirst.value = i ? 0 : 1; fsq.draw(down, b); src = b; });
   for (let i = bloom.length - 1; i > 0; i--) { upM.uniforms.uTex.value = bloom[i].texture; upM.uniforms.uPx.value.set(1 / bloom[i].width, 1 / bloom[i].height); fsq.draw(upM, bloom[i - 1]); }
-  const u = fin.uniforms; u.uTex.value = RT.texture; u.uBloom.value = bloom[0].texture; u.uExp.value = exposure; u.uAsp.value = VW / VH; fsq.draw(fin, null);
+  const u = fin.uniforms; u.uTex.value = RT.texture; u.uBloom.value = bloom[0].texture; u.uExp.value = exposure; u.uAsp.value = VW / VH; u.uDrops.value = mode === 'cabina' ? wx.drops : 0; fsq.draw(fin, null);
 }
 
 // ---------- mandos
 const inp = { x: 0, y: 0, boost: 0, brake: 0 }, keys = {}; let mode = 'fuera', game = 'libre', started = false, paused = false, drag = null, tilt = null, tilt0 = null, useTilt = false, auto = Q.has('auto');
 const cams = ['fuera', 'cabina', 'mapa'];
 function setMode(m) { if (m === 'mapa' && mis.on) { if (mode !== m) map.mpp = mis.fit(VW, VH); hideBanner(); } mode = m; document.body.dataset.m = m; document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === m)); for (const o of ship.children) o.visible = m !== 'cabina'; ship.nose.visible = pit.visible = m === 'cabina'; if (m !== 'cabina') ship.nose.visible = false; ov.hidden = m !== 'mapa' && !mis.on; mis.rackG.visible = mis.on && m !== 'cabina'; map.ok = false; snd.inside = m === 'cabina'; }
-addEventListener('keydown', e => { if (!started) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPause(!paused); return; } if (paused) return; keys[e.code] = 1; if (e.code === 'KeyF' && !e.repeat) mis.fire(); if (e.code === 'KeyM' && !e.repeat) toggleMusic(); if (e.code === 'KeyN' && !e.repeat) { wx.cycle(); toast(`Tiempo: ${(wx.label || 'Despejado').toLowerCase()}`); } if (e.code === 'KeyC') setMode(cams[(cams.indexOf(mode) + 1) % 3]); if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyT') tod = (tod + 1) % 24; });
+addEventListener('keydown', e => { if (!started) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPause(!paused); return; } if (paused) return; keys[e.code] = 1; if (e.code === 'KeyF' && !e.repeat) mis.fire(); if (e.code === 'KeyM' && !e.repeat) toggleMusic(); if (e.code === 'KeyN' && !e.repeat) { const s = wx.cycle(); toast(wx.kind === 'arcoiris' ? 'Tiempo: sol y lluvia. El arcoíris sale de espaldas al sol' : wx.kind === 'arena' ? 'Se acerca una tormenta de arena' : `Tiempo: ${(st.cold > .5 && s.cold || s.name).toLowerCase()}`); } if (e.code === 'KeyC') setMode(cams[(cams.indexOf(mode) + 1) % 3]); if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyT') tod = (tod + 1) % 24; });
 addEventListener('keyup', e => keys[e.code] = 0); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
 const stick = $('#stick'), nub = $('#stick i');
 canvas.addEventListener('mousedown', e => { if (e.button === 2 && started && !paused) mis.fire(); }); canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -260,7 +263,7 @@ function stepDust(dt) {
 const chase = { p: new V3(), yaw: 0, pitch: 0, roll: 0, ok: false }; const eul = new THREE.Euler(0, 0, 0, 'YXZ'), qShip = new THREE.Quaternion(), qC = new THREE.Quaternion(); let custom = null;
 function place(dt, snap) {
   const O = terr.origin, t = S.uTime.value, p = new V3(st.x - O.x, st.y, st.z - O.z); eul.set(st.pitch, st.yaw, st.roll); qShip.setFromEuler(eul);
-  const sh = st.prox ** 1.6 * clamp(st.speed / 260, .3, 1.4) + st.boost * .22 + (st.quake || 0) + wx.storm * wx.rain * .16; st.quake = (st.quake || 0) * Math.exp(-dt * 2.6); const n = (a, b) => Math.sin(t * a) * .5 + Math.sin(t * a * 1.73 + b) * .32 + Math.sin(t * a * 2.9 + b * 2) * .18; st.shake = sh;
+  const sh = st.prox ** 1.6 * clamp(st.speed / 260, .3, 1.4) + st.boost * .22 + (st.quake || 0) + wx.storm * wx.rain * .16 + wx.dust * .22; st.quake = (st.quake || 0) * Math.exp(-dt * 2.6); const n = (a, b) => Math.sin(t * a) * .5 + Math.sin(t * a * 1.73 + b) * .32 + Math.sin(t * a * 2.9 + b * 2) * .18; st.shake = sh;
   ship.quaternion.copy(qShip); ship.position.copy(p).add(new V3(n(31, 1), n(37, 2), 0).multiplyScalar(.05 * sh));
   if (snap || !chase.ok) { chase.yaw = st.yaw; chase.pitch = st.pitch; chase.roll = st.roll; chase.ok = true; }
   chase.yaw = lerp(chase.yaw, st.yaw, 1 - Math.exp(-dt * 4)); chase.pitch = lerp(chase.pitch, st.pitch, 1 - Math.exp(-dt * 3.4)); chase.roll = lerp(chase.roll, st.roll, 1 - Math.exp(-dt * 3));
@@ -274,7 +277,7 @@ function place(dt, snap) {
 let envT = -99;
 function draw(dt, snap) {
   const t = S.uTime.value; updateSky(snap); const O = terr.origin; terr.update(st.x, st.z, S.uKey.value, snap); shipShade(snap); doProbe(false); S.uWp.value.set(mod(O.x, 4096), mod(O.z, 4096)); S.uCloudO.value.set(mod(O.x + t * 9, 24576), mod(O.z + t * 4, 24576));
-  place(dt, snap); stepDust(dt); S.uGlow.value = 1 / Math.max(exposure, .02); mis.place(); wx.place(fwd().multiplyScalar(st.speed), Math.tan(cam.fov * Math.PI / 360), VH * DPR); shipScene.environmentIntensity = 1 + wx.flash * 1.2;
+  place(dt, snap); stepDust(dt); S.uGlow.value = 1 / Math.max(exposure, .02); mis.place(); wx.place(fwd().multiplyScalar(st.speed), Math.tan(cam.fov * Math.PI / 360), VH * DPR, mode === 'cabina'); shipScene.environmentIntensity = 1 + wx.flash * 1.2;
   for (const p of plants) { const c = S.uCam.value, s = p.step, ix = Math.floor((O.x + c.x) / s) - p.n / 2, iz = Math.floor((O.z + c.z) / s) - p.n / 2; p.u.uGridIdx.value.set(ix, iz); p.u.uGridO.value.set(ix * s - O.x, iz * s - O.z); }
   if (mode === 'mapa') { drawMap(null, VW, VH, VW, VH); mapOverlay(VW, VH, Math.min(devicePixelRatio || 1, 2)); return; }
   if (snap || t - envT > 4) { envT = t; updateEnv(); }

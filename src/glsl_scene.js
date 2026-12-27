@@ -42,6 +42,22 @@ uniform sampler2D uSkyLut, uCloud; uniform vec3 uSun, uKey, uKeyCol, uAmbUp, uAm
 uniform float uGloom, uMurk, uWet, uPowder; uniform vec4 uBolt;
 vec3 gloomy(vec3 c){ return mix(c,vec3(0.93,1.0,1.08)*dot(c,vec3(0.2126,0.7152,0.0722))*0.62,uGloom*0.92); } // igual que gloomy() en main.js
 vec3 boltLight(vec3 N,vec3 p){ if(uBolt.w<=0.0) return vec3(0.0); vec3 d=uBolt.xyz-p; float l=length(d); return vec3(0.72,0.82,1.0)*uBolt.w*max(dot(N,d/l),0.0)/(1.0+l*l/4.0e6); }
+// tormenta de arena: polvo entre dos planos (uSandW: dirección del viento y distancias de la cámara al frente y a la cola).
+// uSand: fuerza; uSandO: origen en el sistema del viento, para que el ruido no salte, y altura del suelo en la zona; uSandC: color del polvo
+vec3 skyLut(vec3 d); uniform float uSand; uniform vec4 uSandW; uniform vec3 uSandO; uniform vec3 uSandC;
+vec3 sandy(vec3 col,vec3 rd,float d){
+  if(uSand<=0.0) return col; float s=dot(rd.xz,uSandW.xy); s=abs(s)<1e-4?1e-4:s; float t0=uSandW.z/s, t1=uSandW.w/s; float a=max(0.0,min(t0,t1)), b=min(d,max(t0,t1)); if(b<=a) return col;
+  vec3 q=uCam+rd*a; q.y-=uSandO.z; vec2 f=vec2(dot(q.xz,uSandW.xy)+uSandO.x*0.15, dot(q.xz,vec2(-uSandW.y,uSandW.x))+uSandO.y); // visto de lejos, el frente es un muro con bultos
+  float n=texture(uCloud,vec2(f.y/6144.0,q.y/2600.0-uTime*0.006)).r*0.6+texture(uCloud,vec2(f.y/2048.0,q.y/900.0-uTime*0.012)+0.4).r*0.4; n=smoothstep(0.25,0.75,n);
+  float w=smoothstep(0.0,1400.0,a), H=mix(420.0,1500.0,w), top=550.0+1500.0*texture(uCloud,vec2(f.y/12288.0,0.31)).r+(n-0.5)*520.0, y0=max(q.y,0.0), L=b-a, y1=max(y0+rd.y*L,-30.0), k=(y1-y0)/H;
+  float od=uSand*1.5e-3*(1.0+1.5*w)*L*(abs(k)>1e-3?(exp(-y0/H)-exp(-y1/H))/k:exp(-y0/H))*mix(1.0,smoothstep(top+130.0,top-130.0,q.y),w); vec3 T=exp(-od*vec3(0.85,1.0,1.25));
+  float mu=max(dot(rd,uKey),0.0); vec3 c=uSandC*(uAmbUp*0.62+uKeyCol*(0.055+0.16*pow(mu,5.0)))*mix(1.0,(0.42+0.75*n)*mix(0.7,1.0,smoothstep(0.0,700.0,q.y)),w);
+  c=mix(skyLut(normalize(vec3(rd.x,0.03,rd.z))),c,exp(-a*2.2e-5)); return col*T+c*(1.0-T); }
+// arcoíris: arco a 42° del punto opuesto al sol y otro más débil e invertido a 51°
+uniform float uBow;
+vec3 bow(vec3 rd){ if(uBow<=0.0) return vec3(0.0); float a=degrees(acos(clamp(-dot(rd,uSun),-1.0,1.0))); float x=(a-39.9)/2.7, y=(53.8-a)/3.6;
+  vec3 m=vec3(0.80,0.52,0.24), p=(vec3(x)-m)/vec3(0.20,0.19,0.17), s=(vec3(y)-m)/vec3(0.20,0.19,0.17); vec3 c=exp(-p*p)+0.30*exp(-s*s); c.r+=0.30*exp(-pow((x-0.04)/0.10,2.0));
+  c+=0.10*smoothstep(41.0,38.0,a)*smoothstep(0.0,38.0,a); return c*uBow*(uKeyCol*0.052+uAmbUp*0.09); }
 vec3 skyLut(vec3 d){
   vec2 sh=normalize(uSun.xz+vec2(1e-6,0.0)); vec2 h=d.xz/max(length(d.xz),1e-5);
   float az=acos(clamp(dot(h,sh),-1.0,1.0))/3.14159265; float el=asin(clamp(d.y,-1.0,1.0))/1.5707963;
@@ -65,7 +81,7 @@ vec3 aerial(vec3 col, vec3 p, float mist){
   float mu=max(dot(dir,uSun),0.0);
   vec3 mc=mix(fc, uAmbUp*0.32+uKeyCol*0.055*(0.6+1.6*pow(mu,6.0)), 0.55);
   float mw=clamp(odm*mist*4.6e-4/(e.g+1e-6),0.0,1.0)*(1.0-full);
-  return col*T + mix(fc,mc,mw)*(1.0-T);
+  return sandy(col*T + mix(fc,mc,mw)*(1.0-T) + bow(dir)*(1.0-exp(-d/2200.0)),dir,d);
 }
 `;
 
@@ -74,12 +90,12 @@ in vec2 vUv; out vec4 o; uniform mat4 uInvPV; uniform vec3 uMoon; uniform float 
 float hs(vec3 p){ p=fract(p*vec3(443.897,441.423,437.195)); p+=dot(p,p.yzx+19.19); return fract((p.x+p.y)*p.z); }
 vec3 stars(vec3 d){ vec3 q=d*170.0; vec3 i=floor(q), f=fract(q)-0.5; float r=hs(i); vec3 c=vec3(0.0);
   if(r>0.982){ vec3 of=(vec3(hs(i+1.7),hs(i+4.1),hs(i+8.3))-0.5)*0.5; float m=pow(hs(i+2.9),7.0)*1.0+0.05; float g=exp(-dot(f-of,f-of)*130.0); c=mix(vec3(1.0,0.82,0.65),vec3(0.7,0.82,1.0),hs(i+5.5))*m*g; }
-  float band=exp(-pow(dot(d,normalize(vec3(0.35,0.55,-0.75))),2.0)*16.0); vec2 u=vec2(atan(d.z,d.x)*0.9,d.y*1.3);
-  float n=texture(uCloud,u*0.5).r*texture(uCloud,u*1.7+0.3).r; c+=vec3(0.55,0.62,0.85)*band*smoothstep(0.12,0.55,n)*0.075; return c; }
+  float band=exp(-pow(dot(d,normalize(vec3(0.35,0.55,-0.75))),2.0)*16.0); vec2 u=vec2(atan(d.z,d.x)*0.9549297,d.y*1.3); // 6 vueltas exactas: sin costura donde atan salta
+  float n=textureLod(uCloud,u*0.5,0.0).r*textureLod(uCloud,u*vec2(1.6666667,1.7)+0.3,0.0).r; c+=vec3(0.55,0.62,0.85)*band*smoothstep(0.12,0.55,n)*0.075; return c; }
 void main(){
   vec4 a=uInvPV*vec4(vUv*2.0-1.0,-1.0,1.0), b=uInvPV*vec4(vUv*2.0-1.0,1.0,1.0); vec3 rd=normalize(b.xyz/b.w-a.xyz/a.w);
   vec3 c=skyLut(rd);
-  if(uCube>0.5 && rd.y<0.0){ o=vec4(mix(c,uBounce,smoothstep(0.0,-0.12,rd.y)),1.0); return; }
+  if(uCube>0.5 && rd.y<0.0){ o=vec4(sandy(mix(c,uBounce,smoothstep(0.0,-0.12,rd.y)),rd,400.0),1.0); return; }
   if(rd.y>-0.02 && uNight>0.01){ c+=stars(uStar*rd)*uNight*smoothstep(-0.01,0.22,rd.y)*0.9; }
   // sol
   float mu=dot(rd,uSun); float ang=acos(clamp(mu,-1.0,1.0)); vec3 sunT=uKeyCol/20.0;
@@ -98,6 +114,7 @@ void main(){
         cc=mix(cc,uAmbUp*mix(0.42,1.30,smoothstep(0.34,0.66,nn)),uGloom*0.9); vec2 bq=p-uBolt.xz; cc+=vec3(0.66,0.76,1.0)*uBolt.w*0.55*(0.35+1.3*nn)*(exp(-dot(bq,bq)/5.0e6)+0.10);
         float f=exp(-ds*(2.7e-5*uHaze+0.55e-4*uMurk)); vec3 hz=skyLut(normalize(vec3(rd.x,max(rd.y,0.012),rd.z))); cc=mix(hz,cc,f);
         float al=(1.0-exp(-d*3.2))*max(smoothstep(90000.0,30000.0,ds),uGloom*smoothstep(90000.0,82000.0,ds)); c=mix(c,cc,al); } } }
+  if(uCube<0.5) c+=bow(rd); c=sandy(c,rd,60000.0);
   o=vec4(min(c,vec3(600.0)),1.0);
 }
 `;
@@ -293,9 +310,20 @@ export const POST_DOWN = HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uTex
 void main(){ vec3 c=vec3(0.0); float w=0.0; for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ vec3 s=min(texture(uTex,vUv+vec2(x,y)*uPx).rgb,vec3(60.0)); float k=(x==0?2.0:1.0)*(y==0?2.0:1.0); if(uFirst>0.5) k/=1.0+max(s.r,max(s.g,s.b))*0.4; c+=s*k; w+=k; } o=vec4(c/w,1.0); }`;
 export const POST_UP = HEAD + `in vec2 vUv; out vec4 o; uniform sampler2D uTex; uniform vec2 uPx; void main(){ vec3 c=texture(uTex,vUv).rgb*4.0; c+=2.0*(texture(uTex,vUv+vec2(uPx.x,0)).rgb+texture(uTex,vUv-vec2(uPx.x,0)).rgb+texture(uTex,vUv+vec2(0,uPx.y)).rgb+texture(uTex,vUv-vec2(0,uPx.y)).rgb); c+=texture(uTex,vUv+uPx).rgb+texture(uTex,vUv-uPx).rgb+texture(uTex,vUv+vec2(uPx.x,-uPx.y)).rgb+texture(uTex,vUv+vec2(-uPx.x,uPx.y)).rgb; o=vec4(c/16.0,0.55); }`;
 export const POST_FINAL = HEAD + /* glsl */`
-in vec2 vUv; out vec4 o; uniform sampler2D uTex, uBloom; uniform float uExp, uT0, uSat, uAsp; uniform vec3 uTint;
+in vec2 vUv; out vec4 o; uniform sampler2D uTex, uBloom; uniform float uExp, uT0, uSat, uAsp, uDrops, uTime; uniform vec3 uTint;
+// gotas en el cristal de la cabina: cada una devuelve hacia dónde desvía la mirada (xy) y su opacidad (z)
+vec3 h3(vec2 p){ vec3 q=fract(vec3(p.xyx)*vec3(0.1031,0.1030,0.0973)); q+=dot(q,q.yxz+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
+vec3 bead(vec2 p,float sc,float seed,float per){ float am=uDrops*mix(0.12,1.0,smoothstep(0.22,0.50,length(p*vec2(0.8,1.1)))); // el centro queda más limpio, para leer la proyección
+  vec2 g=p*sc, i=floor(g); float t=uTime/per+h3(i+seed).z*17.0, f=fract(t); vec3 h=h3(i+seed+floor(mod(t,512.0))*7.31); if(h.z>am) return vec3(0.0);
+  float r=(0.10+0.17*h.x*h.x)*smoothstep(0.0,0.03,f)*(1.0-smoothstep(0.5,1.0,f)); vec2 d=(g-i-0.5-(h.xy-0.5)*0.45)*vec2(1.0,0.86)/max(r,1e-3); float l=dot(d,d); return l>1.0?vec3(0.0):vec3(d*(0.4+0.6*l),smoothstep(1.0,0.6,l)); }
+vec3 runner(vec2 p,float N,float seed){ p.y-=0.03; float R=length(p); if(R<0.16) return vec3(0.0); vec2 e=p/R; float a=atan(p.y,p.x)/6.2831853*N, s=floor(a); vec3 hs=h3(vec2(s,seed)); // corren hacia fuera desde el punto de fuga
+  float y=log(R)*1.25-uTime*(0.45+0.55*hs.x)+hs.y*9.0, i=floor(y); y-=i; vec3 h=h3(vec2(s,mod(i,512.0)+seed)); if(h.z>uDrops*0.7) return vec3(0.0);
+  float x=a-s-0.5-(h.x-0.5)*0.4-0.10*sin(y*11.0+h.y*6.28), w=(0.13+0.13*h.y)*smoothstep(0.10,0.25,R); float head=length(vec2(x/w,(y-0.80)/0.055)); float q=min(x/(w*0.55),1.0); float tail=smoothstep(0.05,0.8,y)*step(y,0.80);
+  if(head<1.0) return vec3((vec2(-e.y,e.x)*x/w+e*(y-0.80)/0.055)*(0.4+0.6*head),smoothstep(1.0,0.7,head)); q=abs(x)/(w*0.6); return q<1.0?vec3(vec2(-e.y,e.x)*x/w,(1.0-q*q)*tail*0.85):vec3(0.0); }
+vec3 glass(vec2 uv,vec3 c){ float m=smoothstep(2.0,7.0,texture(uTex,uv).a); if(m<=0.0) return c; vec2 p=(uv-0.5)*vec2(uAsp,1.0)/max(min(uAsp,1.0),0.6); float k=0.085; vec3 g=runner(p,40.0,3.0); if(g.z<0.05){ g=bead(p,15.0,1.0,5.0); k=0.07; } if(g.z<0.05){ g=bead(p,29.0,40.0,3.4); k=0.045; } if(g.z<0.05){ g=bead(p,50.0,80.0,2.3); k=0.03; } if(g.z<=0.0) return c;
+  vec2 u=clamp(uv-g.xy*vec2(k/uAsp,k),0.002,0.998); vec3 r=texture(uTex,u).rgb*(1.10-0.24*dot(g.xy,g.xy)); r+=texture(uBloom,vec2(0.5,0.85)).rgb*0.55*smoothstep(0.35,0.0,length(g.xy-vec2(-0.30,0.42))); return mix(c,r,g.z*m); }
 vec3 aces(vec3 v){ v=mat3(0.59719,0.076,0.0284,0.35458,0.90834,0.13383,0.04823,0.01566,0.83777)*v; vec3 a=v*(v+0.0245786)-0.000090537, b=v*(0.983729*v+0.4329510)+0.238081; return clamp(mat3(1.60475,-0.10208,-0.00327,-0.53108,1.10813,-0.07276,-0.07367,-0.00605,1.07602)*(a/b),0.0,1.0); }
-void main(){ vec3 c=texture(uTex,vUv).rgb; vec3 b=texture(uBloom,vUv).rgb; c=mix(c,b,0.055)+b*0.012; vec2 q=(vUv-0.5)*vec2(min(uAsp,1.8),1.0); c*=1.0-0.34*smoothstep(0.25,1.25,dot(q,q)*1.6);
+void main(){ vec3 c=texture(uTex,vUv).rgb; if(uDrops>0.0) c=glass(vUv,c); vec3 b=texture(uBloom,vUv).rgb; c=mix(c,b,0.055)+b*0.012; vec2 q=(vUv-0.5)*vec2(min(uAsp,1.8),1.0); c*=1.0-0.34*smoothstep(0.25,1.25,dot(q,q)*1.6);
   c*=uExp*uTint; c=aces(c*1.55); float l=dot(c,vec3(0.2126,0.7152,0.0722)); c=mix(vec3(l),c,uSat); c=pow(max(c,0.0),vec3(1.0/2.2));
   float n=fract(sin(dot(gl_FragCoord.xy+uT0,vec2(12.9898,78.233)))*43758.5453); o=vec4(c+(n-0.5)*0.016,1.0); }
 `;
