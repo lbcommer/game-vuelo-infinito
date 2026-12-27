@@ -4,6 +4,7 @@ import * as G from './glsl_scene.js';
 import { Terrain, Fsq, raw } from './terrain.js';
 import { buildShip, buildCockpit, plantGeometry, leafTexture } from './ship.js';
 import { Sound } from './audio.js';
+import { Weather } from './weather.js';
 import { Music } from './music.js';
 import { WORLDS } from './worlds.js';
 import { Missions, clock } from './missions.js';
@@ -30,6 +31,7 @@ const S = {
   uHaze: { value: W.haze }, uDust: { value: W.dust }, uNight: { value: 0 }, uCloudCov: { value: W.clouds }, uCloudO: { value: new THREE.Vector2() }, uFar: { value: PRE.cell * PRE.N * 2 ** (PRE.L - 1) / 2 * 0.985 }, uCurv: { value: 1 / 6.0e6 },
   uSandA: col(W.sandA), uSandB: col(W.sandB), uRock: col(W.rock), uLeafA: col(W.leafA), uLeafB: col(W.leafB), uWaterC: col(W.water), uWp: { value: new THREE.Vector2() },
   uShip: { value: new V3() }, uShipInv: { value: new THREE.Matrix3() }, uShipOn: { value: 1 }, uTurb: { value: W.turb }, uRay: { value: new V3(...W.ray) }, uCamY: { value: 300 },
+  uGloom: { value: 0 }, uMurk: { value: 0 }, uWet: { value: 0 }, uPowder: { value: 0 }, uBolt: { value: new THREE.Vector4(0, 700, 0, 0) },
   uGlow: { value: 1 }, uNC: { value: 0 }, uClear: { value: Array.from({ length: 10 }, () => new V3()) },
 };
 
@@ -89,8 +91,10 @@ let tod = +(Q.get('hora') || 17.4), DAY = 480, exposure = .5, lightBusy = false;
 const st = { x: 0, y: 700, z: 0, yaw: 0, pitch: 0, roll: 0, speed: 150, thr: .5, boost: 0, ground: 0, agl: 500, bio: [1, 0, 0, 0], cold: 0, shade: 1, shake: 0, prox: 0 };
 
 function sunAt(h) { const a = (h - 6) / 12 * Math.PI, la = W.lat; return new V3(-Math.cos(a), Math.sin(a) * Math.cos(la), Math.sin(a) * Math.sin(la)).normalize(); }
+// luz del cielo despejado, tal como se lee de la GPU; el tiempo y los relámpagos se aplican después
+const skyUp = new V3(), skyHor = new V3(), gloomy = (v, g = wx.gloom) => { const l = (v.x * .2126 + v.y * .7152 + v.z * .0722) * .62, k = g * .92; return v.set(lerp(v.x, l * .93, k), lerp(v.y, l, k), lerp(v.z, l * 1.08, k)); };
 function readLight(sync) {
-  const up = S.uAmbUp.value, ho = S.uAmbHor.value; const run = sel => { AMB.uniforms.uSel.value = sel; fsq.draw(AMB, ambRT); };
+  const up = skyUp, ho = skyHor; const run = sel => { AMB.uniforms.uSel.value = sel; fsq.draw(AMB, ambRT); };
   if (sync) { run(0); renderer.readRenderTargetPixels(ambRT, 0, 0, 1, 1, px4); up.set(px4[0], px4[1], px4[2]); run(1); renderer.readRenderTargetPixels(ambRT, 0, 0, 1, 1, px4); ho.set(px4[0], px4[1], px4[2]); return; }
   if (lightBusy) return; lightBusy = true; const sel = readLight.k = 1 - (readLight.k || 0); run(sel); renderer.readRenderTargetPixelsAsync(ambRT, 0, 0, 1, 1, new Float32Array(4)).then(b => { (sel ? ho : up).set(b[0], b[1], b[2]); lightBusy = false; }, () => lightBusy = false);
 }
@@ -99,9 +103,9 @@ function updateSky(sync) {
   S.uNight.value = 1 - ss(-.20, -.03, s.y); S.uCamY.value = st.y; fsq.draw(lutMat, lut);
   const day = s.y > -.055; if (day) { S.uKey.value.copy(s); if (s.y < .012) { S.uKey.value.y = .012; S.uKey.value.normalize(); } const T0 = extc(odTo(st.y, Math.max(s.y, -.005))); const f = ss(-.055, .015, s.y); S.uKeyCol.value.set(...T0.map(x => 20 * Math.exp(-x) * f)); }
   else { S.uKey.value.copy(S.uMoon.value); const f = ss(-.055, -.16, s.y); S.uKeyCol.value.set(.085, .110, .160).multiplyScalar(f); }
-  readLight(sync);
+  readLight(sync); gloomy(S.uAmbUp.value.copy(skyUp)); gloomy(S.uAmbHor.value.copy(skyHor)); gloomy(S.uKeyCol.value, wx.gloom * .6).multiplyScalar(1 - lerp(.86, .55, S.uNight.value) * wx.gloom);
   const gA = [.36, .23, .15].map((d, i) => lerp(d, [.06, .075, .035][i], st.bio[3]) * (1 - st.cold) + .7 * st.cold), k = S.uKeyCol.value, a = S.uAmbUp.value; S.uBounce.value.set(...[0, 1, 2].map(i => gA[i] * (k.getComponent(i) * .3183 * Math.max(S.uKey.value.y, 0) * .55 + a.getComponent(i))));
-  const L = v => v.x * .2126 + v.y * .7152 + v.z * .0722, avg = L(k) * .3183 * .26 * clamp(S.uKey.value.y * .8 + .28, 0, 1) + L(a) * .22 + L(S.uAmbHor.value) * .14; const e = .30 / Math.pow(avg + .0012, .80); exposure = sync ? e : lerp(exposure, e, .06);
+  const L = v => v.x * .2126 + v.y * .7152 + v.z * .0722, avg = L(k) * .3183 * .26 * clamp(S.uKey.value.y * .8 + .28, 0, 1) + L(a) * .22 + L(S.uAmbHor.value) * .14; const e = .30 / Math.pow(avg + .0012, .80) * (1 - .15 * wx.gloom * (1 - S.uNight.value)); exposure = sync ? e : lerp(exposure, e, .06);
   skyU.uStar.value.setFromMatrix4(new THREE.Matrix4().makeRotationAxis(new V3(.3, .8, .5).normalize(), tod / 24 * 6.2832));
 }
 
@@ -176,7 +180,7 @@ function post() {
 const inp = { x: 0, y: 0, boost: 0, brake: 0 }, keys = {}; let mode = 'fuera', game = 'libre', started = false, paused = false, drag = null, tilt = null, tilt0 = null, useTilt = false, auto = Q.has('auto');
 const cams = ['fuera', 'cabina', 'mapa'];
 function setMode(m) { if (m === 'mapa' && mis.on) { if (mode !== m) map.mpp = mis.fit(VW, VH); hideBanner(); } mode = m; document.body.dataset.m = m; document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === m)); for (const o of ship.children) o.visible = m !== 'cabina'; ship.nose.visible = pit.visible = m === 'cabina'; if (m !== 'cabina') ship.nose.visible = false; ov.hidden = m !== 'mapa' && !mis.on; mis.rackG.visible = mis.on && m !== 'cabina'; map.ok = false; snd.inside = m === 'cabina'; }
-addEventListener('keydown', e => { if (!started) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPause(!paused); return; } if (paused) return; keys[e.code] = 1; if (e.code === 'KeyF' && !e.repeat) mis.fire(); if (e.code === 'KeyM' && !e.repeat) toggleMusic(); if (e.code === 'KeyC') setMode(cams[(cams.indexOf(mode) + 1) % 3]); if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyT') tod = (tod + 1) % 24; });
+addEventListener('keydown', e => { if (!started) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPause(!paused); return; } if (paused) return; keys[e.code] = 1; if (e.code === 'KeyF' && !e.repeat) mis.fire(); if (e.code === 'KeyM' && !e.repeat) toggleMusic(); if (e.code === 'KeyN' && !e.repeat) { wx.cycle(); toast(`Tiempo: ${(wx.label || 'Despejado').toLowerCase()}`); } if (e.code === 'KeyC') setMode(cams[(cams.indexOf(mode) + 1) % 3]); if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyT') tod = (tod + 1) % 24; });
 addEventListener('keyup', e => keys[e.code] = 0); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
 const stick = $('#stick'), nub = $('#stick i');
 canvas.addEventListener('mousedown', e => { if (e.button === 2 && started && !paused) mis.fire(); }); canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -189,6 +193,7 @@ hold($('#boost'), 'boost'); hold($('#brake'), 'brake');
 $('#fire').addEventListener('pointerdown', e => { e.preventDefault(); mis.fire(); }); $('#fire').addEventListener('contextmenu', e => e.preventDefault());
 document.querySelectorAll('#cams button').forEach(b => b.onclick = () => setMode(b.dataset.c));
 const snd = new Sound();
+const wx = new Weather({ scene, shipScene, S, st, terr, snd, clear: W.clouds, movil: quality === 'movil' }, Q.get('tiempo'));
 const mus = new Music(), tune = () => snd.setLevel(mus.playing && mus.on ? .35 : .8), toggleMusic = () => { if (game !== 'libre') return; $('#mus').setAttribute('aria-pressed', mus.toggle()); tune(); }; $('#mus').onclick = toggleMusic;
 const mis = new Missions({ scene, S, terr, st, renderer, fsq, worldU, snd, ship, fwd, movil: quality === 'movil', onChange: panel, onMsg: s => toast(s), onBanner: banner });
 $('#snd').onclick = e => { const on = snd.toggle(); e.currentTarget.setAttribute('aria-pressed', on); };
@@ -245,7 +250,7 @@ function sense(dt, snap) {
   let m = st.agl; const r = new V3(Math.cos(st.yaw), 0, -Math.sin(st.yaw)); for (const d of [-70, -40, 40, 70]) { const q = sample(st.x + r.x * d, st.z + r.z * d); if (q.h > st.y - 5) m = Math.min(m, Math.abs(d) * .8); } st.prox = lerp(st.prox, 1 - ss(14, 95, m), snap ? 1 : 1 - Math.exp(-dt * 4)); st.shade = lerp(st.shade, st.shadeT ?? st.shade, 1 - Math.exp(-dt * 5));
 }
 function stepDust(dt) {
-  const f = fwd(), low = 1 - ss(14, 48, st.agl); if (low > 0 && dt > 0) { stepDust.a = (stepDust.a || 0) + dt * 110 * low * clamp(st.speed / 150, .3, 1.6); while (stepDust.a > 1) { stepDust.a--; const o = dust[dustI = (dustI + 1) % DN], side = Math.random() < .5 ? -1 : 1, b = Math.random() * 24 - 20; const x = st.x - f.x * b + Math.cos(st.yaw) * side * (1 + Math.random() * 4), z = st.z - f.z * b - Math.sin(st.yaw) * side * (1 + Math.random() * 4), s = sample(x, z); if (!s) break; const jung = s.b[3] > .5 && !s.wet;
+  const f = fwd(), low = (1 - ss(14, 48, st.agl)) * (1 - .8 * wx.wet); if (low > 0 && dt > 0) { stepDust.a = (stepDust.a || 0) + dt * 110 * low * clamp(st.speed / 150, .3, 1.6); while (stepDust.a > 1) { stepDust.a--; const o = dust[dustI = (dustI + 1) % DN], side = Math.random() < .5 ? -1 : 1, b = Math.random() * 24 - 20; const x = st.x - f.x * b + Math.cos(st.yaw) * side * (1 + Math.random() * 4), z = st.z - f.z * b - Math.sin(st.yaw) * side * (1 + Math.random() * 4), s = sample(x, z); if (!s) break; const jung = s.b[3] > .5 && !s.wet;
         o.max = o.life = .55 + Math.random() * .75; o.p.set(x, s.h + .8, z); o.v.set(f.x * st.speed * (.86 + Math.random() * .12) + Math.cos(st.yaw) * side * (4 + Math.random() * 9), 3.5 + Math.random() * 7, f.z * st.speed * (.86 + Math.random() * .12) - Math.sin(st.yaw) * side * (5 + Math.random() * 11)); o.s = 1.8 + Math.random() * 2; o.m = low * (jung ? .12 : s.wet ? .42 : .95); o.r = Math.random() * 6.28; o.c = s.wet || s.c > .5 ? [.85, .9, .95] : s.b[2] > .5 ? [.42, .36, .30] : s.b[1] > .5 ? [.62, .36, .22] : W.sandB.map(v => v * 1.05); } }
   const O = terr.origin; const ord = dust.filter(o => o.life > 0); for (const o of ord) { o.life -= dt; o.p.addScaledVector(o.v, dt); o.v.multiplyScalar(Math.exp(-dt * .35)); o.v.y += dt * .8; const gs = sample(o.p.x, o.p.z); if (gs && o.p.y < gs.h + .5) o.p.y = gs.h + .5; o.s += dt * (8 + 5 * o.m); }
   const c = S.uCam.value; ord.sort((a, b) => (b.p.x - O.x - c.x) ** 2 + (b.p.z - O.z - c.z) ** 2 - (a.p.x - O.x - c.x) ** 2 - (a.p.z - O.z - c.z) ** 2); dg.instanceCount = ord.length; ord.forEach((o, i) => { const t = 1 - o.life / o.max; dA[0].setXYZ(i, o.p.x - O.x, o.p.y, o.p.z - O.z); dA[1].setXYZW(i, o.s, o.m * ss(0, .12, t) * (1 - ss(.30, 1, t)) * .62, o.r, o.r); dA[2].setXYZ(i, ...o.c); }); dA.forEach(a => a.needsUpdate = true); dustMesh.visible = ord.length > 0;
@@ -255,7 +260,7 @@ function stepDust(dt) {
 const chase = { p: new V3(), yaw: 0, pitch: 0, roll: 0, ok: false }; const eul = new THREE.Euler(0, 0, 0, 'YXZ'), qShip = new THREE.Quaternion(), qC = new THREE.Quaternion(); let custom = null;
 function place(dt, snap) {
   const O = terr.origin, t = S.uTime.value, p = new V3(st.x - O.x, st.y, st.z - O.z); eul.set(st.pitch, st.yaw, st.roll); qShip.setFromEuler(eul);
-  const sh = st.prox ** 1.6 * clamp(st.speed / 260, .3, 1.4) + st.boost * .22 + (st.quake || 0); st.quake = (st.quake || 0) * Math.exp(-dt * 2.6); const n = (a, b) => Math.sin(t * a) * .5 + Math.sin(t * a * 1.73 + b) * .32 + Math.sin(t * a * 2.9 + b * 2) * .18; st.shake = sh;
+  const sh = st.prox ** 1.6 * clamp(st.speed / 260, .3, 1.4) + st.boost * .22 + (st.quake || 0) + wx.storm * wx.rain * .16; st.quake = (st.quake || 0) * Math.exp(-dt * 2.6); const n = (a, b) => Math.sin(t * a) * .5 + Math.sin(t * a * 1.73 + b) * .32 + Math.sin(t * a * 2.9 + b * 2) * .18; st.shake = sh;
   ship.quaternion.copy(qShip); ship.position.copy(p).add(new V3(n(31, 1), n(37, 2), 0).multiplyScalar(.05 * sh));
   if (snap || !chase.ok) { chase.yaw = st.yaw; chase.pitch = st.pitch; chase.roll = st.roll; chase.ok = true; }
   chase.yaw = lerp(chase.yaw, st.yaw, 1 - Math.exp(-dt * 4)); chase.pitch = lerp(chase.pitch, st.pitch, 1 - Math.exp(-dt * 3.4)); chase.roll = lerp(chase.roll, st.roll, 1 - Math.exp(-dt * 3));
@@ -269,7 +274,7 @@ function place(dt, snap) {
 let envT = -99;
 function draw(dt, snap) {
   const t = S.uTime.value; updateSky(snap); const O = terr.origin; terr.update(st.x, st.z, S.uKey.value, snap); shipShade(snap); doProbe(false); S.uWp.value.set(mod(O.x, 4096), mod(O.z, 4096)); S.uCloudO.value.set(mod(O.x + t * 9, 24576), mod(O.z + t * 4, 24576));
-  place(dt, snap); stepDust(dt); S.uGlow.value = 1 / Math.max(exposure, .02); mis.place();
+  place(dt, snap); stepDust(dt); S.uGlow.value = 1 / Math.max(exposure, .02); mis.place(); wx.place(fwd().multiplyScalar(st.speed), Math.tan(cam.fov * Math.PI / 360), VH * DPR); shipScene.environmentIntensity = 1 + wx.flash * 1.2;
   for (const p of plants) { const c = S.uCam.value, s = p.step, ix = Math.floor((O.x + c.x) / s) - p.n / 2, iz = Math.floor((O.z + c.z) / s) - p.n / 2; p.u.uGridIdx.value.set(ix, iz); p.u.uGridO.value.set(ix * s - O.x, iz * s - O.z); }
   if (mode === 'mapa') { drawMap(null, VW, VH, VW, VH); mapOverlay(VW, VH, Math.min(devicePixelRatio || 1, 2)); return; }
   if (snap || t - envT > 4) { envT = t; updateEnv(); }
@@ -286,17 +291,17 @@ function marks() { const d = Math.min(devicePixelRatio || 1, 2), w = Math.round(
 export function scan(cx, cz, tx = 500) { const N = 256, rt = new THREE.WebGLRenderTarget(N, N, { type: THREE.FloatType, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false }); mapGen.uniforms.uTexel.value = tx; mapGen.uniforms.uOrg.value.set(cx - N / 2 * tx, cz - N / 2 * tx); fsq.draw(mapGen, rt); const b = new Float32Array(N * N * 4); renderer.readRenderTargetPixels(rt, 0, 0, N, N, b); rt.dispose(); map.ok = false; return { N, tx, x0: cx - N / 2 * tx, z0: cz - N / 2 * tx, b }; }
 function jump(o) { Object.assign(st, { boost: 0, thr: .5, shadeT: undefined }, o); doProbe(true); if (o.agl !== undefined) st.y = sample(st.x, st.z).h + o.agl; sense(0, true); chase.ok = false; trail.length = 0; }
 const hud = { v: $('#v'), a: $('#a'), z: $('#z'), h: $('#h') };
-function readout() { hud.v.textContent = Math.round(st.speed * 3.6); hud.a.textContent = Math.round(st.agl); hud.z.textContent = zone(); const m = Math.floor(tod * 60); hud.h.textContent = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; if (mis.on) panel(); }
+function readout() { hud.v.textContent = Math.round(st.speed * 3.6); hud.a.textContent = Math.round(st.agl); hud.z.textContent = zone(); const m = Math.floor(tod * 60); hud.h.textContent = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}${wx.label && ' · ' + wx.label}`; if (mis.on) panel(); }
 
 resize(); jump({ ...W.start }); setMode('fuera');
-window.NAVE = { mis, mus, snd, begin, exit, pause: setPause, st, S, scan, jump, setMode, THREE, map, trail, inp, renderer, sample, world: W, set custom(c) { custom = c; }, set tod(v) { tod = v; }, get tod() { return tod; }, get exposure() { return exposure; }, fly, sense,
+window.NAVE = { wx, mis, mus, snd, begin, exit, pause: setPause, st, S, scan, jump, setMode, THREE, map, trail, inp, renderer, sample, world: W, set custom(c) { custom = c; }, set tod(v) { tod = v; }, get tod() { return tod; }, get exposure() { return exposure; }, fly, sense,
   shot(dt = 0) { S.uTime.value += dt; draw(0, true); readout(); renderer.getContext().finish(); },
-  sim(sec, h = 1 / 30) { for (let t = 0; t < sec; t += h) { S.uTime.value += h; doProbe(true); fly(h); sense(h); mis.step(h, true); stepDust(h); chase.yaw = lerp(chase.yaw, st.yaw, 1 - Math.exp(-h * 4)); chase.pitch = lerp(chase.pitch, st.pitch, 1 - Math.exp(-h * 3.4)); chase.roll = lerp(chase.roll, st.roll, 1 - Math.exp(-h * 3)); if (!(Math.round(t / h) % 15)) trail.push([st.x, st.z]); } },
-   frame(dt) { S.uTime.value += dt; readInput(dt); doProbe(true); fly(dt); sense(dt); mis.step(dt, true); draw(dt, false); } };
+  sim(sec, h = 1 / 30) { for (let t = 0; t < sec; t += h) { S.uTime.value += h; doProbe(true); fly(h); sense(h); mis.step(h, true); wx.step(h); stepDust(h); chase.yaw = lerp(chase.yaw, st.yaw, 1 - Math.exp(-h * 4)); chase.pitch = lerp(chase.pitch, st.pitch, 1 - Math.exp(-h * 3.4)); chase.roll = lerp(chase.roll, st.roll, 1 - Math.exp(-h * 3)); if (!(Math.round(t / h) % 15)) trail.push([st.x, st.z]); } },
+   frame(dt) { S.uTime.value += dt; readInput(dt); doProbe(true); fly(dt); sense(dt); mis.step(dt, true); wx.step(dt); draw(dt, false); } };
 document.body.classList.add('ready');
 if (!Q.has('shot')) {
   let last = performance.now(), tr = 0, first = true, slow = 0, frames = 0, acc = 0;
-  const loop = now => { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 0, .05); acc += now - last; last = now; if (document.hidden) return; if (paused) { frames = 0; acc = 0; if (dirty) { dirty = false; draw(0, false); } return; } S.uTime.value += dt; tod = (tod + dt * 24 / DAY * (keys.KeyT ? 0 : 1)) % 24; readInput(dt); if (!started) { inp.x = Math.sin(S.uTime.value * .15) * .25; inp.y = clamp((190 - st.agl) * .004, -.25, .4); inp.b = inp.s = 0; } fly(dt); sense(dt); mis.step(dt); if (bannerT && (bannerT -= dt) <= 0) hideBanner(); draw(dt, first); first = false; if ((tr += dt) > .5) { tr = 0; trail.push([st.x, st.z]); if (trail.length > 900) trail.shift(); readout(); } snd.update(dt, st, inp); mus.update(S.uNight.value);
+  const loop = now => { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 0, .05); acc += now - last; last = now; if (document.hidden) return; if (paused) { frames = 0; acc = 0; if (dirty) { dirty = false; draw(0, false); } return; } S.uTime.value += dt; tod = (tod + dt * 24 / DAY * (keys.KeyT ? 0 : 1)) % 24; readInput(dt); if (!started) { inp.x = Math.sin(S.uTime.value * .15) * .25; inp.y = clamp((190 - st.agl) * .004, -.25, .4); inp.b = inp.s = 0; } fly(dt); sense(dt); mis.step(dt); wx.step(dt); if (bannerT && (bannerT -= dt) <= 0) hideBanner(); draw(dt, first); first = false; if ((tr += dt) > .5) { tr = 0; trail.push([st.x, st.z]); if (trail.length > 900) trail.shift(); readout(); } snd.update(dt, st, inp); mus.update(S.uNight.value);
     if (++frames === 90) { const f = acc / frames; if (f > 26 && scale > .5) { scale = Math.max(.5, scale * .82); resize(); } else if (f < 14 && scale < 1) { scale = Math.min(1, scale * 1.08); resize(); } frames = 0; acc = 0; } };
   requestAnimationFrame(loop);
 }

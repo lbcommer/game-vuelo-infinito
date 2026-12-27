@@ -35,9 +35,9 @@ in vec3 vP; in vec3 vN; in vec3 vC; in vec2 vL; in float vMist; in float vGl; in
 void main(){
   vec3 V=uCam-vP; float dist=length(V); V/=dist; vec3 N=normalize(vN); if(!gl_FrontFacing) N=-N; vec2 wp=vP.xz+uWp; vec3 a=abs(N); vec2 q=a.y>max(a.x,a.z)?wp:(a.x>a.z?vec2(wp.y,vP.y):vec2(wp.x,vP.y));
   vec4 d=texture(uDet,q/19.0), e=texture(uDet,q/64.0); vec3 alb=vC*(0.62+0.42*d.b+0.38*e.b); alb=mix(alb,vec3(0.022,0.019,0.017)*(0.5+d.b),uWreck*0.94);
-  alb=mix(alb,vec3(0.82,0.85,0.90),smoothstep(0.35,0.8,vCold)*smoothstep(0.55,0.9,N.y+0.3*(d.b-0.5))*(1.0-0.7*uWreck));
+  alb=mix(alb,vec3(0.82,0.85,0.90),smoothstep(0.35,0.8,vCold)*smoothstep(0.55,0.9,N.y+0.3*(d.b-0.5))*(1.0-0.7*uWreck)); alb*=1.0-0.30*uWet*(1.0-vCold);
   float sh=vL.x*cloudShadow(vP), nl=max(dot(N,uKey),0.0), ao=mix(1.0,vL.y,0.5); vec3 H=normalize(V+uKey);
-  vec3 col=alb*0.3183*uKeyCol*nl*sh+alb*(mix(uAmbHor,uAmbUp,0.5+0.5*N.y)+uBounce*(0.6-0.5*N.y)*0.8)*ao+uKeyCol*sh*nl*0.018*pow(max(dot(N,H),0.0),24.0)*(1.0-uWreck);
+  vec3 col=alb*0.3183*uKeyCol*nl*sh+alb*(mix(uAmbHor,uAmbUp,0.5+0.5*N.y)+uBounce*(0.6-0.5*N.y)*0.8)*ao+uKeyCol*sh*nl*0.018*pow(max(dot(N,H),0.0),24.0)*(1.0-uWreck)+alb*boltLight(N,vP);
   float bl=vGl>1.5?step(0.0,sin(uTime*4.0))*1.6:vGl*mix(0.10,0.9,uNight); col+=vC*bl*uGlow;
   o=vec4(aerial(col,vP,vMist*(0.55+0.9*texture(uCloud,wp/4096.0).r)),1.0);
 }

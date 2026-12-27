@@ -38,10 +38,14 @@ void main(){
 
 export const COMMON = /* glsl */`
 uniform sampler2D uSkyLut, uCloud; uniform vec3 uSun, uKey, uKeyCol, uAmbUp, uAmbHor, uBounce, uCam; uniform float uTime, uHaze, uDust, uNight, uCloudCov; uniform vec2 uCloudO; uniform float uFar;
+// tiempo: cielo cerrado, turbiedad por la precipitación, suelo mojado, nieve recién caída y último rayo (posición, intensidad)
+uniform float uGloom, uMurk, uWet, uPowder; uniform vec4 uBolt;
+vec3 gloomy(vec3 c){ return mix(c,vec3(0.93,1.0,1.08)*dot(c,vec3(0.2126,0.7152,0.0722))*0.62,uGloom*0.92); } // igual que gloomy() en main.js
+vec3 boltLight(vec3 N,vec3 p){ if(uBolt.w<=0.0) return vec3(0.0); vec3 d=uBolt.xyz-p; float l=length(d); return vec3(0.72,0.82,1.0)*uBolt.w*max(dot(N,d/l),0.0)/(1.0+l*l/4.0e6); }
 vec3 skyLut(vec3 d){
   vec2 sh=normalize(uSun.xz+vec2(1e-6,0.0)); vec2 h=d.xz/max(length(d.xz),1e-5);
   float az=acos(clamp(dot(h,sh),-1.0,1.0))/3.14159265; float el=asin(clamp(d.y,-1.0,1.0))/1.5707963;
-  float v=sign(el)*sqrt(abs(el))*0.5+0.5; return texture(uSkyLut, vec2(az, v)).rgb;
+  float v=sign(el)*sqrt(abs(el))*0.5+0.5; return gloomy(texture(uSkyLut, vec2(az, v)).rgb);
 }
 float cloudAt(vec2 xz){ // xz mundo mod periodo
   vec3 a=texture(uCloud, xz/24576.0).rgb, b=texture(uCloud, xz/6144.0+0.37).rgb;
@@ -55,7 +59,7 @@ vec3 aerial(vec3 col, vec3 p, float mist){
   float od=d*exp(-y0/H)*(abs(k)>1e-3?(1.0-exp(-k))/k:1.0);
   float Hm=75.0; float km=dy/Hm; float odm=d*exp(-y0/Hm)*(abs(km)>1e-3?(1.0-exp(-min(km,60.0)))/km:1.0);
   float full=smoothstep(uFar*0.55,uFar*0.96,length(v.xz));
-  vec3 e=vec3(4.6,6.6,10.5)*1e-6*d*uHaze + vec3(5.2,5.8,6.9)*1e-5*od*uHaze*uDust + vec3(4.6e-4)*odm*mist;
+  vec3 e=vec3(4.6,6.6,10.5)*1e-6*d*uHaze + vec3(5.2,5.8,6.9)*1e-5*od*uHaze*uDust + vec3(4.6e-4)*odm*mist + vec3(1.55,1.6,1.68)*1e-4*d*uMurk;
   vec3 T=exp(-e)*(1.0-full);
   vec3 fd=normalize(vec3(dir.x,max(dir.y,0.0)*0.6+0.012,dir.z)); vec3 fc=skyLut(fd)*mix(0.62,1.0,smoothstep(-0.30,0.02,dir.y));
   float mu=max(dot(dir,uSun),0.0);
@@ -79,7 +83,7 @@ void main(){
   if(rd.y>-0.02 && uNight>0.01){ c+=stars(uStar*rd)*uNight*smoothstep(-0.01,0.22,rd.y)*0.9; }
   // sol
   float mu=dot(rd,uSun); float ang=acos(clamp(mu,-1.0,1.0)); vec3 sunT=uKeyCol/20.0;
-  if(uSun.y>-0.06 && rd.y>-0.02){ float disk=smoothstep(0.0098,0.0082,ang); c+=max(sunT,vec3(0.0))*(disk*420.0+ 5.0*exp(-ang*42.0)+0.8*exp(-ang*11.0))*smoothstep(-0.06,0.0,uSun.y); }
+  if(uSun.y>-0.06 && rd.y>-0.02){ float disk=smoothstep(0.0098,0.0082,ang); c+=max(sunT,vec3(0.0))*(disk*420.0*(1.0-uGloom)*(1.0-uGloom)+ 5.0*exp(-ang*42.0)+0.8*exp(-ang*11.0))*smoothstep(-0.06,0.0,uSun.y); }
   // luna grande con cráteres y fase
   float ma=acos(clamp(dot(rd,uMoon),-1.0,1.0)); float mr=0.040;
   if(ma<mr*1.05 && rd.y>-0.02){ vec3 x=normalize(cross(vec3(0,1,0),uMoon)), y=cross(uMoon,x); vec2 q=vec2(dot(rd,x),dot(rd,y))/sin(mr); float r2=dot(q,q); if(r2<1.0){ float z=sqrt(1.0-r2); vec3 n=normalize(x*q.x+y*q.y-uMoon*z);
@@ -90,9 +94,10 @@ void main(){
   float ch=2900.0-uCam.y;
   if(rd.y*ch>0.0){ float t=ch/rd.y; float ds=t*length(rd.xz); if(ds<90000.0){ vec2 p=uCam.xz+rd.xz*t+uCloudO; float d=cloudAt(p);
       if(d>0.001){ vec2 L=uKey.xz/max(uKey.y,0.25)*260.0; float d1=cloudAt(p+L), d2=cloudAt(p+L*2.6); float tr=exp(-(d*0.7+d1*1.3+d2*0.9)); float mk=max(dot(rd,uKey),0.0);
-        vec3 cc=uKeyCol*(0.030+0.21*tr)*(0.75+2.2*pow(mk,14.0)*(1.0-d*0.7)) + mix(uAmbUp,uAmbHor,0.4)*0.30*(1.0-0.35*d);
-        float f=exp(-ds*2.7e-5*uHaze); vec3 hz=skyLut(normalize(vec3(rd.x,max(rd.y,0.012),rd.z))); cc=mix(hz,cc,f);
-        float al=(1.0-exp(-d*3.2))*smoothstep(90000.0,30000.0,ds); c=mix(c,cc,al); } } }
+        float nn=texture(uCloud,p/14000.0+0.13).r*0.55+texture(uCloud,p/3700.0).r*0.30+texture(uCloud,p/1300.0+0.4).r*0.15; vec3 cc=uKeyCol*(0.030+0.21*tr)*(0.75+2.2*pow(mk,14.0)*(1.0-d*0.7)) + mix(uAmbUp,uAmbHor,0.4)*0.30*(1.0-0.35*d);
+        cc=mix(cc,uAmbUp*mix(0.42,1.30,smoothstep(0.34,0.66,nn)),uGloom*0.9); vec2 bq=p-uBolt.xz; cc+=vec3(0.66,0.76,1.0)*uBolt.w*0.55*(0.35+1.3*nn)*(exp(-dot(bq,bq)/5.0e6)+0.10);
+        float f=exp(-ds*(2.7e-5*uHaze+0.55e-4*uMurk)); vec3 hz=skyLut(normalize(vec3(rd.x,max(rd.y,0.012),rd.z))); cc=mix(hz,cc,f);
+        float al=(1.0-exp(-d*3.2))*max(smoothstep(90000.0,30000.0,ds),uGloom*smoothstep(90000.0,82000.0,ds)); c=mix(c,cc,al); } } }
   o=vec4(min(c,vec3(600.0)),1.0);
 }
 `;
@@ -181,10 +186,10 @@ void main(){
   vec3 jcol=mix(leaf*mix(0.62,1.0,smoothstep(1200.0,2600.0,dist)),karst,jRock); float shore=smoothstep(7.0,1.5,y+4.0*md); jcol=mix(jcol,uSandA*vec3(0.62,0.60,0.52),shore*0.85);
   alb+=wJ*jcol;
   // --- nieve
-  float fine=md*0.8+gr*0.7*mid; float line=mix(1080.0,-60.0,cold)+170.0*lg+110.0*md; float snow=smoothstep(line-40.0,line+60.0,y+120.0*(0.5-ero))*smoothstep(0.50,0.60,up+0.16*(0.5-ero)+0.20*fine);
-  snow=max(snow, smoothstep(0.62,0.72,cold+0.35*fine+0.2*lg)*smoothstep(0.43,0.53,up+0.12*(0.5-ero)+0.22*fine)*0.98);
+  float fine=md*0.8+gr*0.7*mid; float fresh=cold*(1.0+0.45*uPowder); float line=mix(1080.0,-60.0,fresh)+170.0*lg+110.0*md; float snow=smoothstep(line-40.0,line+60.0,y+120.0*(0.5-ero))*smoothstep(0.50,0.60,up+0.16*(0.5-ero)+0.20*fine);
+  snow=max(snow, smoothstep(0.62,0.72,fresh+0.35*fine+0.2*lg)*smoothstep(0.43,0.53,up+0.12*(0.5-ero)+0.22*fine)*0.98);
   vec3 snowC=vec3(0.86,0.89,0.94)*(0.95+0.10*md); alb=mix(alb,snowC,snow);
-  alb=max(alb,vec3(0.004));
+  float wetG=uWet*(1.0-snow)*(1.0-0.6*vert); alb*=mix(vec3(1.0),vec3(0.52,0.50,0.50),wetG); alb=max(alb,vec3(0.004));
   // normal con relieve fino
   float veg=clamp(wJ*(1.0-jRock)*(1.0-shore)+wM*treeline*0.75,0.0,1.0)*(1.0-snow*0.6);
   vec2 g=(d1.rg-0.5)*0.9*near*mix(0.25,1.0,max(wC,wM))*(1.0-veg) + (d2.rg-0.5)*vec2(1.0)*mid*mix(0.10,0.75,max(wC,wM))*(1.0-0.75*snow);
@@ -201,7 +206,8 @@ void main(){
   float ndv=max(dot(N,V),0.0); nl*=mix(1.0,1.12-0.25*ndv,0.6);
   vec3 dir=uKeyCol*nl*sh;
   vec3 amb=mix(uAmbHor,uAmbUp,0.5+0.5*N.y)*ao + uBounce*(1.0-0.55*N.y)*mix(ao,1.0,0.35)*(0.35+0.65*lA.x)*1.1;
-  vec3 col=alb*0.3183*dir + alb*amb;
+  vec3 col=alb*0.3183*dir + alb*amb + alb*boltLight(N,vP)*ao;
+  if(wetG>0.01){ vec3 wn=normalize(vec3(N.x*0.5,N.y,N.z*0.5)), R=reflect(-V,wn); R.y=abs(R.y)+0.02; float pud=smoothstep(0.42,0.62,texture(uDet,wp/128.0).b)*smoothstep(0.80,0.97,up); col+=skyLut(normalize(R))*wetG*ao*(0.012+(0.10+0.55*pud)*pow(1.0-max(dot(wn,V),0.0),5.0)); }
   // translucidez de hojas y brillo de nieve/arena
   float bl=pow(max(dot(-V,uKey),0.0),4.0); col+=veg*alb*vec3(1.3,1.5,0.4)*uKeyCol*sh*bl*0.35;
   vec3 Hh=normalize(V+uKey); float nh=max(dot(N,Hh),0.0); col+=uKeyCol*sh*nl*(snow*0.055*pow(nh,24.0)+ (1.0-snow)*(1.0-veg)*0.012*pow(nh,12.0));
@@ -257,8 +263,8 @@ void main(){
     if(vU.x>=0.0){ vec4 lf=texture(uLeaf,vU); float w=max(fwidth(lf.a),0.02); float md=exp(-dist/900.0); al=clamp((lf.a-mix(0.30,0.42,md))/w+0.5,0.0,1.0); if(al<0.02) discard; float lm=lf.r/max(lf.a,0.05); N=normalize(vN); if(dot(N,V)<-0.2) N=normalize(N+V*0.5);
       alb=mix(uLeafA,uLeafB,clamp(vR*0.95+0.30*(lm-0.4)+0.25*(texture(uDet,wp/300.0).b-0.45),0.0,1.0))*mix(1.0,lm*2.1,0.35+0.65*md)*1.35; N=normalize(N+vec3(lm-0.5,0.0,0.5-lm)*0.5*md); } else if(uKind==0) alb*=0.35; else { float lf=texture(uTree,q/5.0).b; if(lf<0.50*(1.0-clamp(dot(N,V),0.0,1.0))&&dist<420.0) discard; alb*=mix(0.4,1.6,smoothstep(0.2,0.7,lf)); }
     alb*=vC.r; ao*=vC.r*0.75+0.25; tl=1.0; if(uKind==1||vCold>0.3) alb=mix(alb,vec3(0.80,0.84,0.90),smoothstep(0.25,0.75,vCold)*smoothstep(0.15,0.55,N.y+0.5*(d.b-0.5))); }
-  float ndl=dot(N,uKey); float nl=mix(max(ndl,0.0),clamp((ndl+0.35)/1.35,0.0,1.0),tl*0.45);
-  vec3 col=alb*0.3183*uKeyCol*nl*sh+alb*(mix(uAmbHor,uAmbUp,0.5+0.5*N.y)*ao+uBounce*(0.6-0.5*N.y)*ao*0.8);
+  alb*=1.0-0.30*uWet*(1.0-vCold); float ndl=dot(N,uKey); float nl=mix(max(ndl,0.0),clamp((ndl+0.35)/1.35,0.0,1.0),tl*0.45);
+  vec3 col=alb*0.3183*uKeyCol*nl*sh+alb*(mix(uAmbHor,uAmbUp,0.5+0.5*N.y)*ao+uBounce*(0.6-0.5*N.y)*ao*0.8)+alb*boltLight(N,vP)*ao;
   col+=tl*alb*vec3(1.3,1.5,0.4)*uKeyCol*sh*pow(max(dot(-V,uKey),0.0),4.0)*0.30*vC.r;
   o=vec4(aerial(col,vP,vMist*(0.55+0.9*texture(uCloud,wp/4096.0).r)),al);
 }

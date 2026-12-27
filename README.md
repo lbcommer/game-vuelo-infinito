@@ -8,6 +8,7 @@ Juego de navegador para volar por placer: una nave pequeña y afilada sobre un m
 |---|---|
 | ![Cañón](capturas/02_canon.jpg) | ![Cabina](capturas/03_cabina.jpg) |
 | ![Selva](capturas/04_selva.jpg) | ![Montañas nevadas](capturas/05_montanas_nevadas.jpg) |
+| ![Tormenta eléctrica](capturas/12_tormenta.jpg) | ![Lluvia en la selva](capturas/13_lluvia.jpg) |
 | ![Misión: ataque a una fábrica](capturas/10_mision.jpg) | ![Objetivos en el mapa](capturas/11_mapa_objetivos.jpg) |
 
 ## Jugar
@@ -34,6 +35,10 @@ El control por inclinación del iPhone necesita HTTPS. Sin él, se pilota arrast
 
 La pausa permite continuar, reiniciar la misión o salir al menú. El juego también se pausa solo al cambiar de pestaña o de aplicación.
 
+### Tiempo
+
+El cielo cambia solo: se nubla, llueve o nieva según el frío de la zona, y a veces hay tormenta eléctrica, con truenos que tardan más cuanto más lejos cae el rayo. En la selva llueve a menudo; en las dunas, poco.
+
 ### Mandos
 
 | Acción | Ordenador | Móvil o tableta |
@@ -42,13 +47,14 @@ La pausa permite continuar, reiniciar la misión o salir al menú. El juego tamb
 | Acelerar | Mayúsculas | Botón Acelerar |
 | Frenar | Espacio | Botón Frenar |
 | Lanzar un misil (misiones) | F, o el botón derecho del ratón | Botón Misil |
+| Cambiar el tiempo | N | |
 | Quitar o poner la música (vuelo libre) | M, o el botón | Botón Música |
 | Pausa | Esc o P, o el botón | Botón Pausa |
 | Cambiar de cámara | C, o los botones | Botones Exterior, Cabina y Mapa |
 | Adelantar una hora | T | |
 | Ampliar el mapa | Rueda del ratón | Pellizcar |
 
-Parámetros de la dirección: `?q=movil` o `?q=alta` fuerza la calidad gráfica y `?hora=17.5` fija la hora de inicio.
+Parámetros de la dirección: `?q=movil` o `?q=alta` fuerza la calidad gráfica, `?hora=17.5` fija la hora de inicio y `?tiempo=despejado`, `nublado`, `lluvia` o `tormenta` deja fijo ese tiempo.
 
 ## Desarrollo
 
@@ -70,6 +76,7 @@ npm run build   # genera index.html
 | `src/glsl_missions.js` | Dibujo de objetivos, sombras, fuego y humo |
 | `src/ship.js` | Nave, cabina, árboles y rocas |
 | `src/audio.js` | Motor, viento y ambiente, todo sintetizado |
+| `src/weather.js`, `src/glsl_weather.js` | Tiempo: ciclo de cielos, lluvia, nieve y rayos |
 | `src/music.js` | Música del vuelo libre: piezas, instrumentos y partitura |
 | `src/main.js` | Vuelo, cámaras, mandos y bucle principal |
 | `herramientas/iconos.cjs` | Genera el favicon y el icono para la pantalla de inicio (requiere Playwright) |
