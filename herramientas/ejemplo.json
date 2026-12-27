@@ -1,0 +1,6 @@
+[
+  {
+    "name": "atardecer", "w": 1600, "h": 900, "dpr": 1, "q": "alta",
+    "js": "N.tod=17.72; N.setMode('fuera'); N.jump({x:48000,z:-18600,yaw:-1.35,agl:60,roll:0,pitch:0,speed:190}); N.shot();"
+  }
+]
