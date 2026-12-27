@@ -4,6 +4,7 @@ import * as G from './glsl_scene.js';
 import { Terrain, Fsq, raw } from './terrain.js';
 import { buildShip, buildCockpit, plantGeometry, leafTexture } from './ship.js';
 import { Sound } from './audio.js';
+import { Music } from './music.js';
 import { WORLDS } from './worlds.js';
 import { Missions, clock } from './missions.js';
 
@@ -175,7 +176,7 @@ function post() {
 const inp = { x: 0, y: 0, boost: 0, brake: 0 }, keys = {}; let mode = 'fuera', game = 'libre', started = false, paused = false, drag = null, tilt = null, tilt0 = null, useTilt = false, auto = Q.has('auto');
 const cams = ['fuera', 'cabina', 'mapa'];
 function setMode(m) { if (m === 'mapa' && mis.on) { if (mode !== m) map.mpp = mis.fit(VW, VH); hideBanner(); } mode = m; document.body.dataset.m = m; document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === m)); for (const o of ship.children) o.visible = m !== 'cabina'; ship.nose.visible = pit.visible = m === 'cabina'; if (m !== 'cabina') ship.nose.visible = false; ov.hidden = m !== 'mapa' && !mis.on; mis.rackG.visible = mis.on && m !== 'cabina'; map.ok = false; snd.inside = m === 'cabina'; }
-addEventListener('keydown', e => { if (!started) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPause(!paused); return; } if (paused) return; keys[e.code] = 1; if (e.code === 'KeyF' && !e.repeat) mis.fire(); if (e.code === 'KeyC') setMode(cams[(cams.indexOf(mode) + 1) % 3]); if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyT') tod = (tod + 1) % 24; });
+addEventListener('keydown', e => { if (!started) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPause(!paused); return; } if (paused) return; keys[e.code] = 1; if (e.code === 'KeyF' && !e.repeat) mis.fire(); if (e.code === 'KeyM' && !e.repeat) toggleMusic(); if (e.code === 'KeyC') setMode(cams[(cams.indexOf(mode) + 1) % 3]); if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyT') tod = (tod + 1) % 24; });
 addEventListener('keyup', e => keys[e.code] = 0); addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
 const stick = $('#stick'), nub = $('#stick i');
 canvas.addEventListener('mousedown', e => { if (e.button === 2 && started && !paused) mis.fire(); }); canvas.addEventListener('contextmenu', e => e.preventDefault());
@@ -188,6 +189,7 @@ hold($('#boost'), 'boost'); hold($('#brake'), 'brake');
 $('#fire').addEventListener('pointerdown', e => { e.preventDefault(); mis.fire(); }); $('#fire').addEventListener('contextmenu', e => e.preventDefault());
 document.querySelectorAll('#cams button').forEach(b => b.onclick = () => setMode(b.dataset.c));
 const snd = new Sound();
+const mus = new Music(), tune = () => snd.setLevel(mus.playing && mus.on ? .35 : .8), toggleMusic = () => { if (game !== 'libre') return; $('#mus').setAttribute('aria-pressed', mus.toggle()); tune(); }; $('#mus').onclick = toggleMusic;
 const mis = new Missions({ scene, S, terr, st, renderer, fsq, worldU, snd, ship, fwd, movil: quality === 'movil', onChange: panel, onMsg: s => toast(s), onBanner: banner });
 $('#snd').onclick = e => { const on = snd.toggle(); e.currentTarget.setAttribute('aria-pressed', on); };
 $('#tilt').onclick = () => setTilt(!useTilt);
@@ -199,6 +201,7 @@ let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.clas
 function begin(m = 'libre', withTilt = false) {
   if (started) return; game = m; started = true; document.body.classList.add('fly'); document.body.classList.toggle('mis', m === 'misiones'); document.activeElement?.blur();
   if (!Q.has('shot')) { if (snd.c) snd.resume(); else snd.start(); } $('#snd').setAttribute('aria-pressed', snd.on); if (withTilt) setTilt(true);
+  if (m === 'libre') mus.start(snd.c, snd.c?.destination); tune();
   trail.length = 0; if (m === 'misiones') mis.start(1); setMode(mode);
 }
 document.querySelectorAll('.pick button').forEach(b => b.onclick = () => begin(b.dataset.m, touch));
@@ -209,7 +212,7 @@ function setPause(on) {
   if (!started || on === paused) return; paused = on; release(); $('#pause').hidden = !on; if (Q.has('shot')) return;
   if (on) { snd.suspend(); $('#pause p').textContent = mis.on ? `Misión ${mis.n} · ${mis.plan.name}` : 'Vuelo libre'; $('#again').hidden = !mis.on; $('#resume').focus(); } else { snd.resume(); document.activeElement?.blur(); }
 }
-function exit() { setPause(false); snd.suspend(); setTilt(false); mis.stop(); hideBanner(); $('#toast').classList.remove('on'); started = false; document.body.classList.remove('fly', 'mis'); setMode('fuera'); trail.length = 0; }
+function exit() { setPause(false); mus.stop(); snd.suspend(); setTilt(false); mis.stop(); hideBanner(); $('#toast').classList.remove('on'); started = false; document.body.classList.remove('fly', 'mis'); setMode('fuera'); trail.length = 0; }
 $('#stop').onclick = () => setPause(true); $('#resume').onclick = () => setPause(false); $('#exit').onclick = exit;
 $('#again').onclick = () => { setPause(false); mis.start(mis.n); };
 document.addEventListener('visibilitychange', () => { if (document.hidden) setPause(true); });
@@ -286,14 +289,14 @@ const hud = { v: $('#v'), a: $('#a'), z: $('#z'), h: $('#h') };
 function readout() { hud.v.textContent = Math.round(st.speed * 3.6); hud.a.textContent = Math.round(st.agl); hud.z.textContent = zone(); const m = Math.floor(tod * 60); hud.h.textContent = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; if (mis.on) panel(); }
 
 resize(); jump({ ...W.start }); setMode('fuera');
-window.NAVE = { mis, begin, exit, pause: setPause, st, S, scan, jump, setMode, THREE, map, trail, inp, renderer, sample, world: W, set custom(c) { custom = c; }, set tod(v) { tod = v; }, get tod() { return tod; }, get exposure() { return exposure; }, fly, sense,
+window.NAVE = { mis, mus, snd, begin, exit, pause: setPause, st, S, scan, jump, setMode, THREE, map, trail, inp, renderer, sample, world: W, set custom(c) { custom = c; }, set tod(v) { tod = v; }, get tod() { return tod; }, get exposure() { return exposure; }, fly, sense,
   shot(dt = 0) { S.uTime.value += dt; draw(0, true); readout(); renderer.getContext().finish(); },
   sim(sec, h = 1 / 30) { for (let t = 0; t < sec; t += h) { S.uTime.value += h; doProbe(true); fly(h); sense(h); mis.step(h, true); stepDust(h); chase.yaw = lerp(chase.yaw, st.yaw, 1 - Math.exp(-h * 4)); chase.pitch = lerp(chase.pitch, st.pitch, 1 - Math.exp(-h * 3.4)); chase.roll = lerp(chase.roll, st.roll, 1 - Math.exp(-h * 3)); if (!(Math.round(t / h) % 15)) trail.push([st.x, st.z]); } },
    frame(dt) { S.uTime.value += dt; readInput(dt); doProbe(true); fly(dt); sense(dt); mis.step(dt, true); draw(dt, false); } };
 document.body.classList.add('ready');
 if (!Q.has('shot')) {
   let last = performance.now(), tr = 0, first = true, slow = 0, frames = 0, acc = 0;
-  const loop = now => { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 0, .05); acc += now - last; last = now; if (document.hidden) return; if (paused) { frames = 0; acc = 0; if (dirty) { dirty = false; draw(0, false); } return; } S.uTime.value += dt; tod = (tod + dt * 24 / DAY * (keys.KeyT ? 0 : 1)) % 24; readInput(dt); if (!started) { inp.x = Math.sin(S.uTime.value * .15) * .25; inp.y = clamp((190 - st.agl) * .004, -.25, .4); inp.b = inp.s = 0; } fly(dt); sense(dt); mis.step(dt); if (bannerT && (bannerT -= dt) <= 0) hideBanner(); draw(dt, first); first = false; if ((tr += dt) > .5) { tr = 0; trail.push([st.x, st.z]); if (trail.length > 900) trail.shift(); readout(); } snd.update(dt, st, inp);
+  const loop = now => { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 0, .05); acc += now - last; last = now; if (document.hidden) return; if (paused) { frames = 0; acc = 0; if (dirty) { dirty = false; draw(0, false); } return; } S.uTime.value += dt; tod = (tod + dt * 24 / DAY * (keys.KeyT ? 0 : 1)) % 24; readInput(dt); if (!started) { inp.x = Math.sin(S.uTime.value * .15) * .25; inp.y = clamp((190 - st.agl) * .004, -.25, .4); inp.b = inp.s = 0; } fly(dt); sense(dt); mis.step(dt); if (bannerT && (bannerT -= dt) <= 0) hideBanner(); draw(dt, first); first = false; if ((tr += dt) > .5) { tr = 0; trail.push([st.x, st.z]); if (trail.length > 900) trail.shift(); readout(); } snd.update(dt, st, inp); mus.update(S.uNight.value);
     if (++frames === 90) { const f = acc / frames; if (f > 26 && scale > .5) { scale = Math.max(.5, scale * .82); resize(); } else if (f < 14 && scale < 1) { scale = Math.min(1, scale * 1.08); resize(); } frames = 0; acc = 0; } };
   requestAnimationFrame(loop);
 }

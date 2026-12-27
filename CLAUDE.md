@@ -24,7 +24,7 @@ There are no tests and no linter. Verify changes by building and taking screensh
 
 `capturas.cjs` opens the built root `index.html` (so build first) with software WebGL, and runs a list of jobs from a JSON file: `{name, w, h, dpr, q, url, js, nos}`. `js` runs with `N` = `window.NAVE`, the debug handle exported at the end of `src/main.js`; a returned value is printed, and `nos` skips the screenshot. Shader compile errors and page errors are printed to the console. Keep jobs that share size, quality and URL next to each other so the page is reused; small sizes with `q: "movil"` render much faster.
 
-Useful on `NAVE`: `tod` (hour), `jump({x,z,yaw,agl,...})`, `setMode('fuera'|'cabina'|'mapa')`, `custom` (free camera), `sim(seconds)` (fly without drawing), `frame(dt)`, `begin('libre'|'misiones')`, `exit()`, `pause(bool)`, `mis` (the missions object: `mis.start(n)`, `mis.fire()`, `mis.step(dt, true)`), `shot()` (draw one fully synchronous frame), `scan(cx,cz,tx)` (sample a 256×256 area of the world to find places).
+Useful on `NAVE`: `tod` (hour), `jump({x,z,yaw,agl,...})`, `setMode('fuera'|'cabina'|'mapa')`, `custom` (free camera), `sim(seconds)` (fly without drawing), `frame(dt)`, `begin('libre'|'misiones')`, `exit()`, `pause(bool)`, `mis` (the missions object: `mis.start(n)`, `mis.fire()`, `mis.step(dt, true)`), `mus` and `snd` (music and sound), `shot()` (draw one fully synchronous frame), `scan(cx,cz,tx)` (sample a 256×256 area of the world to find places).
 
 URL parameters: `q=movil|alta` (quality preset), `hora=17.5`, `mundo=<key in WORLDS>`, `auto` (autopilot), `shot` (no main loop; draw only through `NAVE`).
 
@@ -48,7 +48,7 @@ URL parameters: `q=movil|alta` (quality preset), `hora=17.5`, `mundo=<key in WOR
 
 **Quality.** The `PRE` presets in `main.js` (`movil`, `alta`) set clipmap size, MSAA, pixel ratio and vegetation density; the main loop also adjusts render scale to the measured frame time. Check visual changes in both presets, since `movil` also compiles the terrain shader with different defines.
 
-**Sound** (`audio.js`) is fully synthesized with Web Audio and driven each frame by `st`.
+**Sound** (`audio.js`) is fully synthesized with Web Audio and driven each frame by `st`. **Music** (`music.js`) plays only in free flight, on its own bus with its own on/off, and lowers the effects level (`snd.setLevel`) while it plays. `PIECES` (chords), `THEMES` (melodies) and `FORM` (sections and layer intensities) are the score; `writeBar` schedules one bar at a time about 1.5 s ahead from `update()`. It takes any audio context, so it can be rendered and measured with an `OfflineAudioContext`.
 
 ## Status
 

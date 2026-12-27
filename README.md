@@ -22,7 +22,7 @@ El control por inclinación del iPhone necesita HTTPS. Sin él, se pilota arrast
 
 ### Modos
 
-- **Vuelo libre**: explorar sin objetivos.
+- **Vuelo libre**: explorar sin objetivos, con música tranquila que se compone sola mientras vuelas.
 - **Misiones**: cada misión coloca objetivos por el mundo y los marca en el mapa. La nave lleva cuatro misiles que se reponen solos. A menos de 2,2 km, el blanco más centrado se fija al cabo de un instante y el misil lo sigue; sin blanco fijado, sale recto. Al terminar una misión empieza la siguiente, con más objetivos.
 
 | Objetivo | Misiles que aguanta |
@@ -42,6 +42,7 @@ La pausa permite continuar, reiniciar la misión o salir al menú. El juego tamb
 | Acelerar | Mayúsculas | Botón Acelerar |
 | Frenar | Espacio | Botón Frenar |
 | Lanzar un misil (misiones) | F, o el botón derecho del ratón | Botón Misil |
+| Quitar o poner la música (vuelo libre) | M, o el botón | Botón Música |
 | Pausa | Esc o P, o el botón | Botón Pausa |
 | Cambiar de cámara | C, o los botones | Botones Exterior, Cabina y Mapa |
 | Adelantar una hora | T | |
@@ -69,6 +70,7 @@ npm run build   # genera index.html
 | `src/glsl_missions.js` | Dibujo de objetivos, sombras, fuego y humo |
 | `src/ship.js` | Nave, cabina, árboles y rocas |
 | `src/audio.js` | Motor, viento y ambiente, todo sintetizado |
+| `src/music.js` | Música del vuelo libre: piezas, instrumentos y partitura |
 | `src/main.js` | Vuelo, cámaras, mandos y bucle principal |
 | `herramientas/iconos.cjs` | Genera el favicon y el icono para la pantalla de inicio (requiere Playwright) |
 | `herramientas/capturas.cjs` | Capturas automáticas (requiere Playwright instalado) |

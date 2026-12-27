@@ -1,11 +1,11 @@
 // Todo el sonido se sintetiza: motor, viento y ambiente de cada zona.
 const cl = (x, a, b) => Math.min(b, Math.max(a, x));
 export class Sound {
-  constructor() { this.on = false; this.inside = false; this.t = 0; }
+  constructor() { this.on = false; this.inside = false; this.t = 0; this.level = .8; }
   start() {
     if (this.c) return; const C = window.AudioContext || window.webkitAudioContext; if (!C) return; const c = this.c = new C(); c.resume?.(); this.on = true;
     const g = (v, to) => { const n = c.createGain(); n.gain.value = v; n.connect(to); return n; }, f = (type, fr, q, to) => { const n = c.createBiquadFilter(); n.type = type; n.frequency.value = fr; n.Q.value = q; n.connect(to); return n; };
-    const comp = c.createDynamicsCompressor(); comp.connect(c.destination); this.master = g(0, comp); this.master.gain.setTargetAtTime(.8, c.currentTime, .8);
+    const comp = c.createDynamicsCompressor(); comp.connect(c.destination); this.master = g(0, comp); this.master.gain.setTargetAtTime(this.level, c.currentTime, .8);
     this.muf = f('lowpass', 18000, .3, this.master);
     const L = c.sampleRate * 4, mk = pink => { const b = c.createBuffer(2, L, c.sampleRate); for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let a = 0, e = 0, h = 0; for (let i = 0; i < L; i++) { const w = Math.random() * 2 - 1; if (pink) { a = .997 * a + .0299 * w; e = .963 * e + .0965 * w; h = .57 * h + .3 * w; d[i] = (a + e + h) * .5; } else d[i] = w; } for (let i = 0; i < 2000; i++) d[i] = d[i] * i / 2000 + d[L - 2000 + i] * (1 - i / 2000); } return b; };
     const pk = mk(true), wh = mk(false), noise = (b, r, to) => { const s = c.createBufferSource(); s.buffer = b; s.loop = true; s.loopStart = 0; s.loopEnd = (L - 2000) / c.sampleRate; s.playbackRate.value = r; s.connect(to); s.start(0, Math.random() * 3); return s; };
@@ -23,7 +23,9 @@ export class Sound {
     // eco de cañón
     const dl = c.createDelay(1); dl.delayTime.value = .27; const fb = g(.42, dl); const df = f('lowpass', 1500, .4, fb); dl.connect(df); this.echo = g(0, dl); this.eng.connect(this.echo); this.jet.connect(this.echo); df.connect(g(.8, this.master));
   }
-  toggle() { if (!this.c) { this.start(); return this.on; } this.on = !this.on; this.c.resume?.(); this.master.gain.setTargetAtTime(this.on ? .8 : 0, this.c.currentTime, .08); return this.on; }
+  toggle() { if (!this.c) { this.start(); return this.on; } this.on = !this.on; this.c.resume?.(); this.master.gain.setTargetAtTime(this.on ? this.level : 0, this.c.currentTime, .08); return this.on; }
+  // volumen de motor, viento y efectos; baja cuando suena la música
+  setLevel(v) { this.level = v; if (this.c && this.on) this.master.gain.setTargetAtTime(v, this.c.currentTime, .8); }
   suspend() { this.c?.suspend?.(); }
   resume() { this.c?.resume?.(); }
   // ráfaga de ruido filtrado: base de lanzamientos y explosiones

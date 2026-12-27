@@ -18,7 +18,7 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:190px;z-index:1;poi
 #where{left:max(20px,env(safe-area-inset-left));top:max(16px,env(safe-area-inset-top))}#z{font-size:19px;font-weight:600}#h{color:var(--dim);font-variant-numeric:tabular-nums}
 #cams{right:max(14px,env(safe-area-inset-right));top:max(12px,env(safe-area-inset-top));display:flex;gap:2px}
 #cams button,#opt button{min-height:44px;padding:0 13px;color:var(--dim);border-bottom:2px solid transparent}#cams [aria-pressed=true]{color:var(--ink);border-color:var(--hot)}
-#opt{right:max(14px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 48px);display:flex;gap:2px;font-size:13px}#opt [aria-pressed=true]{color:var(--ink)}#opt button::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;border:1.5px solid currentColor}#opt #stop::before{border:0;border-radius:0;border-left:2.5px solid;border-right:2.5px solid;height:9px;width:8px;vertical-align:-.5px}#opt [aria-pressed=true]::before{background:var(--hot);border-color:var(--hot)}
+#opt{right:max(14px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 48px);display:flex;gap:2px;font-size:13px}#opt [aria-pressed=true]{color:var(--ink)}#opt button::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;border:1.5px solid currentColor}.mis #mus{display:none}#opt #stop::before{border:0;border-radius:0;border-left:2.5px solid;border-right:2.5px solid;height:9px;width:8px;vertical-align:-.5px}#opt [aria-pressed=true]::before{background:var(--hot);border-color:var(--hot)}
 #pads{right:max(18px,env(safe-area-inset-right));bottom:max(18px,env(safe-area-inset-bottom));display:none;gap:12px;align-items:flex-end}
 #pads button{width:78px;height:78px;border-radius:50%;background:rgba(20,14,10,.34);border:1.5px solid rgba(255,246,232,.42);font-size:14px;-webkit-touch-callout:none}#pads #brake{width:60px;height:60px}#pads .on{background:rgba(255,138,74,.6)}#pads #fire{display:none;position:absolute;right:0;bottom:calc(100% + 12px);border-color:var(--hot)}.mis #pads #fire{display:block}
 @media (pointer:coarse){#pads{display:flex}}@media (pointer:fine){#tilt{display:none}}
@@ -40,13 +40,13 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:190px;z-index:1;poi
 <div id="stick" hidden><i></i></div>
 <div class="ui" id="where"><div id="z"></div><div id="h"></div></div>
 <div class="ui" id="cams"><button data-c="fuera">Exterior</button><button data-c="cabina">Cabina</button><button data-c="mapa">Mapa</button></div>
-<div class="ui" id="opt"><button id="tilt" aria-pressed="false">Inclinar</button><button id="snd" aria-pressed="false">Sonido</button><button id="stop">Pausa</button></div>
+<div class="ui" id="opt"><button id="tilt" aria-pressed="false">Inclinar</button><button id="snd" aria-pressed="false">Sonido</button><button id="mus" aria-pressed="true">Música</button><button id="stop">Pausa</button></div>
 <div class="ui" id="read"><div><b id="v">0</b><span>km/h</span></div><div><b id="a">0</b><span>m<i class="l"> sobre el suelo</i></span></div></div>
 <div class="ui" id="pads"><button id="fire">Misil</button><button id="brake">Frenar</button><button id="boost">Acelerar</button></div>
 <div class="ui" id="mis"><b id="mn"></b><span id="mp"></span></div>
 <div class="ui" id="ammo"><i></i><i></i><i></i><i></i><span>misiles</span></div>
 <div id="banner" role="status"><div></div><h2></h2><p></p></div>
-<div id="intro"><h1>Vuelo sobre dunas</h1><p><span class="f">Inclina el móvil para girar, subir y bajar, o arrastra el dedo. Mantén pulsado Acelerar para ir más rápido.</span><span class="k">Vuela con las flechas o arrastrando el ratón. Mayúsculas acelera, espacio frena, C cambia de cámara y Esc pausa.</span></p><div class="pick"><button id="go" data-m="libre">Vuelo libre<small>Explora a tu aire, sin objetivos</small></button><button data-m="misiones">Misiones<small>Localiza los objetivos en el mapa y derríbalos</small></button></div></div>
+<div id="intro"><h1>Vuelo sobre dunas</h1><p><span class="f">Inclina el móvil para girar, subir y bajar, o arrastra el dedo. Mantén pulsado Acelerar para ir más rápido.</span><span class="k">Vuela con las flechas o arrastrando el ratón. Mayúsculas acelera, espacio frena, C cambia de cámara, M quita la música y Esc pausa.</span></p><div class="pick"><button id="go" data-m="libre">Vuelo libre<small>Explora a tu aire, sin objetivos</small></button><button data-m="misiones">Misiones<small>Localiza los objetivos en el mapa y derríbalos</small></button></div></div>
 <div id="pause" role="dialog" aria-modal="true" aria-label="En pausa" hidden><h2>En pausa</h2><p></p><button id="resume">Continuar</button><button id="again">Reiniciar misión</button><button id="exit">Salir al menú</button></div>
 <div id="toast" role="status"></div><div id="err" hidden></div>
 <script type="module">/*JS*/</script>
