@@ -41,7 +41,7 @@ La pausa permite continuar, reiniciar la misión o salir al menú. El juego tamb
 
 ### Mundos y semillas
 
-En la portada, **Generar nuevo mapa** crea un mundo al azar y muestra su semilla. También se puede escribir una semilla propia (cualquier palabra o número, hasta 24 caracteres; mayúsculas y minúsculas dan igual) y pulsar **Construir**. La misma semilla da siempre el mismo mundo.
+En la portada, **Generar nuevo mapa** crea un mundo al azar y muestra su semilla. Con **Introducir semilla** se puede escribir una (cualquier palabra o número, hasta 24 caracteres; mayúsculas y minúsculas dan igual) y pulsar **Construir**. La misma semilla da siempre el mismo mundo.
 
 Cada semilla elige un paisaje: desierto, montañas, mundo helado, tierra volcánica, selva, Marte, un mundo de contrastes o una mezcla con sentido, como montañas nevadas, selva volcánica o hielo y fuego. Cambian el relieve, los colores, el cielo y la vegetación.
 

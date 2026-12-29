@@ -313,7 +313,9 @@ function setWorld(w) {
   W = w; epoch++; applyWorld(); terr.reset(); plumes.reset(!!W.lava); probe = null; map.ok = false; miniT = envT = -99; if (!Q.has('hora')) tod = W.hour ?? 17.4;
   dust.forEach(o => o.life = 0); jump({ ...startOf(W) }); wx.setWorld(W); fresh = true; showWorld();
 }
-function showWorld() { $('#toast').classList.remove('on'); $('#intro h1').textContent = W === WORLDS.primero ? 'Vuelo sobre dunas' : 'Vuelo infinito'; $('#wname').textContent = W.name; $('#seed').value = W.code || ''; $('#orig').hidden = W === WORLDS.primero; $('#share').hidden = !W.code; }
+// la caja para escribir una semilla solo sale si se pide
+function seedBox(on) { const s = $('#seed'); $('#seedbox').hidden = !on; $('#typeseed').setAttribute('aria-expanded', on); s.value = ''; if (on) { s.focus(); $('#seedbox').scrollIntoView({ block: 'nearest' }); } }
+function showWorld() { $('#toast').classList.remove('on'); $('#intro h1').textContent = W === WORLDS.primero ? 'Vuelo sobre dunas' : 'Vuelo infinito'; $('#wname').textContent = W.name; $('#wseed').hidden = !W.code; $('#wseed b').textContent = W.code || ''; seedBox(false); $('#orig').hidden = W === WORLDS.primero; $('#share').hidden = !W.code; }
 // Comparte el mundo: menú del sistema en móvil, portapapeles en ordenador. Incrustado en otra página no hay enlace propio y se comparte solo la semilla
 async function share() {
   const url = window.top === window && /^http/.test(location.protocol) ? location.origin + location.pathname + '?semilla=' + encodeURIComponent(W.code) : '', text = `${W.name} en Vuelo infinito. Semilla: ${W.code}`;
@@ -326,6 +328,7 @@ function useSeed(text) {
   try { const u = new URL(location.href); u.searchParams.delete('mundo'); if (code) u.searchParams.set('semilla', code); else u.searchParams.delete('semilla'); history.replaceState(null, '', u); } catch { } // así el enlace se puede compartir
 }
 $('#newmap').onclick = () => useSeed(newSeed()); $('#orig').onclick = () => useSeed('');
+$('#typeseed').onclick = () => seedBox($('#seedbox').hidden); $('#seed').onkeydown = e => { if (e.key === 'Escape') { seedBox(false); $('#typeseed').focus(); } };
 $('#world').onsubmit = e => { e.preventDefault(); const s = $('#seed'); if (!cleanSeed(s.value)) { s.focus(); toast('Escribe una semilla: vale cualquier palabra o número'); return; } s.blur(); useSeed(s.value); };
 
 resize(); if (W.hour && !Q.has('hora')) tod = W.hour; jump({ ...startOf(W) }); setMode('fuera'); showWorld();
