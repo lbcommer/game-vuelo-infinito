@@ -9,7 +9,7 @@ const HOT = '#ff8a4a', INK = '#fff6e8', FONT = (s, w = 600) => `${w} ${s}px "Sai
 // Guion de las primeras misiones; después se combinan objetivos al azar y cada vez son más.
 const SCRIPT = [
   { name: 'Columna blindada', list: ['tanque', 'tanque', 'tanque'] },
-  { name: 'Ojos en el desierto', list: ['radar', 'radar', 'tanque', 'tanque'] },
+  { name: 'Ojos en el horizonte', list: ['radar', 'radar', 'tanque', 'tanque'] },
   { name: 'Silos dormidos', list: ['silo', 'silo', 'silo', 'radar'] },
   { name: 'Zona industrial', list: ['fabrica', 'fabrica', 'tanque', 'tanque', 'radar'] },
 ];
@@ -58,9 +58,9 @@ export class Missions {
       for (const p of P) { const a = yaw + rnd(spread, -spread), r = Math.sqrt(rnd(r1 * r1, r0 * r0)); p.set(cx - Math.sin(a) * r, cz - Math.cos(a) * r); }
       this.siteM.uniforms.uStep.value = K.foot / 2; this.siteM.uniformsNeedUpdate = true; this.fsq.draw(this.siteM, this.siteRT); const b = new Float32Array(25 * PTS * 4); this.renderer.readRenderTargetPixels(this.siteRT, 0, 0, 25, PTS, b);
       P.forEach((p, i) => {
-        let lo = 1e9, hi = -1e9; for (let k = 0; k < 25; k++) { const h = b[(i * 25 + k) * 4]; lo = Math.min(lo, h); hi = Math.max(hi, h); }
+        let lo = 1e9, hi = -1e9, lava = 0; for (let k = 0; k < 25; k++) { if (this.worldU.uLava.value) lava = Math.max(lava, b[(i * 25 + k) * 4 + 1] - .5); const h = b[(i * 25 + k) * 4]; lo = Math.min(lo, h); hi = Math.max(hi, h); }
         const o = (i * 25 + 12) * 4, w = b[o + 2], jungle = Math.floor(w / 65536) / 255, near = this.targets.reduce((m, t) => Math.min(m, Math.hypot(t.x - p.x, t.z - p.y) - t.K.foot - K.foot), 1e9);
-        const score = (hi - lo) / K.foot + jungle * .25 + (lo < 3 ? 50 : 0) + (near < 25 ? 100 : near < 700 && kind !== 'tanque' ? .5 : 0) + rnd(.05);
+        const score = (hi - lo) / K.foot + jungle * .25 + (lo < 3 ? 50 : 0) + (lava > .15 ? 50 : 0) + (near < 25 ? 100 : near < 700 && kind !== 'tanque' ? .5 : 0) + rnd(.05);
         if (!best || score < best.score) best = { score, x: p.x, z: p.y, h: b[o], lift: K.tilt ? 0 : (hi - b[o]) * .7 };
       });
       if (best.score < .6) break; r1 *= 1.35; spread = Math.min(Math.PI, spread * 1.5);

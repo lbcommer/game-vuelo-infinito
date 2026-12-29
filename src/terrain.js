@@ -25,6 +25,7 @@ export class Terrain {
     this.origin = { x: 0, z: 0 }; this.rr = 0;
     this.M = N - 8; this.buildMeshes();
   }
+  reset() { for (const v of this.lv) v.bx = v.bz = null; } // otro mundo: se regenera entero
   buildMeshes() {
     const M = this.M, h = M / 2, V = M + 1, pos = new Float32Array(V * V * 3);
     for (let j = 0, k = 0; j < V; j++) for (let i = 0; i < V; i++) { pos[k++] = i - h; pos[k++] = j - h; pos[k++] = 0; }

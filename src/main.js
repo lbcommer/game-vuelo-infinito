@@ -6,7 +6,8 @@ import { buildShip, buildCockpit, plantGeometry, leafTexture } from './ship.js';
 import { Sound } from './audio.js';
 import { Weather } from './weather.js';
 import { Music } from './music.js';
-import { WORLDS } from './worlds.js';
+import { WORLDS, makeWorld, newSeed, cleanSeed, findStart } from './worlds.js';
+import { Plumes } from './plumes.js';
 import { Missions, clock } from './missions.js';
 
 const V3 = THREE.Vector3, clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }, mod = (a, n) => ((a % n) + n) % n;
@@ -22,17 +23,17 @@ if (!renderer.extensions.has('EXT_color_buffer_float')) { $('#err').textContent 
 const fsq = new Fsq(renderer);
 
 // ---------- mundo
-const W = WORLDS[Q.get('mundo')] || WORLDS.primero;
-const worldU = { uSeed: { value: W.seed >>> 0 }, uBias: { value: new THREE.Vector4(...W.bias) }, uColdBias: { value: W.cold } };
+let W = cleanSeed(Q.get('semilla')) ? makeWorld(Q.get('semilla')) : WORLDS[Q.get('mundo')] || WORLDS.primero, epoch = 0; // epoch: descarta lecturas de la GPU pedidas para el mundo anterior
+const worldU = { uSeed: { value: 0 }, uBias: { value: new THREE.Vector4() }, uColdBias: { value: 0 }, uRel: { value: new THREE.Vector4() }, uVolc: { value: 0 }, uLava: { value: 0 }, uCrater: { value: 0 }, uDry: { value: 0 } };
 const terr = new Terrain(renderer, fsq, worldU, PRE);
-const col = a => { const c = new THREE.Vector3(...a); return { value: c }; };
+const col = () => ({ value: new V3() });
 const S = {
   uTime: { value: 0 }, uSun: { value: new V3(0, 1, 0) }, uKey: { value: new V3(0, 1, 0) }, uMoon: { value: new V3(0, 1, 0) }, uKeyCol: { value: new V3() }, uAmbUp: { value: new V3() }, uAmbHor: { value: new V3() }, uBounce: { value: new V3() }, uCam: { value: new V3() },
-  uHaze: { value: W.haze }, uDust: { value: W.dust }, uNight: { value: 0 }, uCloudCov: { value: W.clouds }, uCloudO: { value: new THREE.Vector2() }, uFar: { value: PRE.cell * PRE.N * 2 ** (PRE.L - 1) / 2 * 0.985 }, uCurv: { value: 1 / 6.0e6 },
-  uSandA: col(W.sandA), uSandB: col(W.sandB), uRock: col(W.rock), uLeafA: col(W.leafA), uLeafB: col(W.leafB), uWaterC: col(W.water), uWp: { value: new THREE.Vector2() },
-  uShip: { value: new V3() }, uShipInv: { value: new THREE.Matrix3() }, uShipOn: { value: 1 }, uTurb: { value: W.turb }, uRay: { value: new V3(...W.ray) }, uCamY: { value: 300 },
+  uHaze: { value: 1 }, uDust: { value: 1 }, uNight: { value: 0 }, uCloudCov: { value: 0 }, uCloudO: { value: new THREE.Vector2() }, uFar: { value: PRE.cell * PRE.N * 2 ** (PRE.L - 1) / 2 * 0.985 }, uCurv: { value: 1 / 6.0e6 },
+  uSandA: col(), uSandB: col(), uRock: col(), uLeafA: col(), uLeafB: col(), uWaterC: col(), uStone: col(), uMesaA: col(), uMesaB: col(), uVolc: worldU.uVolc, uCrater: worldU.uCrater, uLife: { value: 1 }, uSnow: { value: 1 }, uIce: { value: 0 }, uAur: { value: 0 }, uGloomC: { value: new V3(.93, 1, 1.08) }, uWp: { value: new THREE.Vector2() },
+  uShip: { value: new V3() }, uShipInv: { value: new THREE.Matrix3() }, uShipOn: { value: 1 }, uTurb: { value: 1 }, uRay: col(), uCamY: { value: 300 },
   uGloom: { value: 0 }, uMurk: { value: 0 }, uWet: { value: 0 }, uPowder: { value: 0 }, uBolt: { value: new THREE.Vector4(0, 700, 0, 0) },
-  uSand: { value: 0 }, uSandW: { value: new THREE.Vector4(0, -1, 1e5, 1e5) }, uSandO: { value: new V3() }, uSandC: { value: new V3(...W.sandB).multiplyScalar(1.45) }, uBow: { value: 0 },
+  uSand: { value: 0 }, uSandW: { value: new THREE.Vector4(0, -1, 1e5, 1e5) }, uSandO: { value: new V3() }, uSandC: col(), uBow: { value: 0 },
   uGlow: { value: 1 }, uNC: { value: 0 }, uClear: { value: Array.from({ length: 10 }, () => new V3()) },
 };
 
@@ -41,12 +42,21 @@ const mkRT = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: THREE.H
 const detail = (mode, n) => { const rt = mkRT(n, n, { type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: quality === 'alta' ? 8 : 4 }); fsq.draw(raw(T.GEN_DETAIL, { uMode: { value: mode }, uN: { value: n } }), rt); return { value: rt.texture }; };
 S.uDet = detail(0, 1024); S.uTree = detail(1, 1024); S.uCloud = detail(2, 1024);
 S.uLeaf = { value: leafTexture() };
-S.uStrata = (() => { // estratos: fila 0 bandas gruesas, fila 1 láminas finas
-  let s = W.seed; const r = () => (s = (s * 16807 + 11) % 2147483647) / 2147483647; const n = 1024, d = new Uint8Array(n * 2 * 4);
+const strataT = new THREE.DataTexture(new Uint8Array(1024 * 2 * 4), 1024, 2); strataT.wrapS = THREE.RepeatWrapping; strataT.magFilter = THREE.LinearFilter; strataT.minFilter = THREE.LinearFilter; S.uStrata = { value: strataT };
+function paintStrata() { // estratos: fila 0 bandas gruesas, fila 1 láminas finas
+  let s = W.seed; const r = () => (s = (s * 16807 + 11) % 2147483647) / 2147483647; const n = 1024, d = strataT.image.data;
   let i = 0; while (i < n) { const w = 10 + Math.floor(r() ** 2 * 90), c = W.strata[Math.floor(r() * W.strata.length)], k = .86 + r() * .28; for (let j = 0; j < w && i < n; j++, i++) for (let q = 0; q < 3; q++) d[i * 4 + q] = clamp(c[q] * k * 255, 0, 255), d[i * 4 + 3] = 255; }
   for (let p = 0; p < 3; p++) { const c = d.slice(0, n * 4); for (let i = 0; i < n; i++) for (let q = 0; q < 3; q++) d[i * 4 + q] = (c[mod(i - 1, n) * 4 + q] + 2 * c[i * 4 + q] + c[mod(i + 1, n) * 4 + q]) / 4; }
   i = 0; while (i < n) { const w = 4 + Math.floor(r() * 34), k = .40 + r() * .34, h = (r() - .5) * .05; for (let j = 0; j < w && i < n; j++, i++) { const o = (n + i) * 4; const e = j < 3 ? .8 : 1; d[o] = (k + h) * e * 255; d[o + 1] = k * e * 255; d[o + 2] = (k - h) * e * 255; d[o + 3] = 255; } }
-  const t = new THREE.DataTexture(d, n, 2); t.wrapS = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearFilter; t.needsUpdate = true; return { value: t }; })();
+  strataT.needsUpdate = true;
+}
+// vuelca los parámetros del mundo en los uniforms
+function applyWorld() {
+  const u = worldU; u.uSeed.value = W.seed >>> 0; u.uBias.value.set(...W.bias); u.uColdBias.value = W.cold; u.uRel.value.set(...W.rel); u.uVolc.value = W.volc; u.uLava.value = W.lava; u.uCrater.value = W.crater; u.uDry.value = W.dry;
+  for (const [k, v] of Object.entries({ uHaze: W.haze, uDust: W.dust, uTurb: W.turb, uLife: W.life, uSnow: W.snow, uIce: W.ice, uCloudCov: W.clouds })) S[k].value = v;
+  for (const [k, v] of Object.entries({ uSandA: W.sandA, uSandB: W.sandB, uRock: W.rock, uLeafA: W.leafA, uLeafB: W.leafB, uWaterC: W.water, uStone: W.stone, uMesaA: W.mesaA, uMesaB: W.mesaB, uRay: W.ray })) S[k].value.set(...v); S.uSandC.value.set(...W.sandB).multiplyScalar(1.45); paintStrata();
+}
+applyWorld();
 const lut = mkRT(128, 128); S.uSkyLut = { value: lut.texture };
 const lutMat = raw(G.SKY_LUT, S);
 
@@ -99,7 +109,7 @@ const sandy = (v, m) => { const l = v.x * .2126 + v.y * .7152 + v.z * .0722, c =
 function readLight(sync) {
   const up = skyUp, ho = skyHor; const run = sel => { AMB.uniforms.uSel.value = sel; fsq.draw(AMB, ambRT); };
   if (sync) { run(0); renderer.readRenderTargetPixels(ambRT, 0, 0, 1, 1, px4); up.set(px4[0], px4[1], px4[2]); run(1); renderer.readRenderTargetPixels(ambRT, 0, 0, 1, 1, px4); ho.set(px4[0], px4[1], px4[2]); return; }
-  if (lightBusy) return; lightBusy = true; const sel = readLight.k = 1 - (readLight.k || 0); run(sel); renderer.readRenderTargetPixelsAsync(ambRT, 0, 0, 1, 1, new Float32Array(4)).then(b => { (sel ? ho : up).set(b[0], b[1], b[2]); lightBusy = false; }, () => lightBusy = false);
+  if (lightBusy) return; lightBusy = true; const ep = epoch, sel = readLight.k = 1 - (readLight.k || 0); run(sel); renderer.readRenderTargetPixelsAsync(ambRT, 0, 0, 1, 1, new Float32Array(4)).then(b => { if (ep === epoch) (sel ? ho : up).set(b[0], b[1], b[2]); lightBusy = false; }, () => lightBusy = false);
 }
 function updateSky(sync) {
   const s = sunAt(tod); S.uSun.value.copy(s); S.uMoon.value.copy(new V3(.62, .52, -.58)).normalize(); const ma = (tod - 0) / 24 * 6.2832; S.uMoon.value.applyAxisAngle(new V3(0, 1, 0), Math.sin(ma) * .5);
@@ -107,7 +117,7 @@ function updateSky(sync) {
   const day = s.y > -.055; if (day) { S.uKey.value.copy(s); if (s.y < .012) { S.uKey.value.y = .012; S.uKey.value.normalize(); } const T0 = extc(odTo(st.y, Math.max(s.y, -.005))); const f = ss(-.055, .015, s.y); S.uKeyCol.value.set(...T0.map(x => 20 * Math.exp(-x) * f)); }
   else { S.uKey.value.copy(S.uMoon.value); const f = ss(-.055, -.16, s.y); S.uKeyCol.value.set(.085, .110, .160).multiplyScalar(f); }
   readLight(sync); gloomy(S.uAmbUp.value.copy(skyUp)); gloomy(S.uAmbHor.value.copy(skyHor)); gloomy(S.uKeyCol.value, wx.gloom * .6).multiplyScalar(1 - lerp(.86, .55, S.uNight.value) * wx.gloom); if (wx.dust > 0) { sandy(S.uAmbUp.value, 1.35); sandy(S.uAmbHor.value, 1.35); sandy(S.uKeyCol.value, .42); }
-  const gA = [.36, .23, .15].map((d, i) => lerp(d, [.06, .075, .035][i], st.bio[3]) * (1 - st.cold) + .7 * st.cold), k = S.uKeyCol.value, a = S.uAmbUp.value; S.uBounce.value.set(...[0, 1, 2].map(i => gA[i] * (k.getComponent(i) * .3183 * Math.max(S.uKey.value.y, 0) * .55 + a.getComponent(i))));
+  const gA = W.bounce.map((d, i) => lerp(d, [.06, .075, .035][i], st.bio[3]) * (1 - st.cold) + .7 * st.cold), k = S.uKeyCol.value, a = S.uAmbUp.value; S.uBounce.value.set(...[0, 1, 2].map(i => gA[i] * (k.getComponent(i) * .3183 * Math.max(S.uKey.value.y, 0) * .55 + a.getComponent(i))));
   const L = v => v.x * .2126 + v.y * .7152 + v.z * .0722, avg = L(k) * .3183 * .26 * clamp(S.uKey.value.y * .8 + .28, 0, 1) + L(a) * .22 + L(S.uAmbHor.value) * .14; const e = .30 / Math.pow(avg + .0012, .80) * (1 - .15 * wx.gloom * (1 - S.uNight.value)); exposure = sync ? e : lerp(exposure, e, .06);
   skyU.uStar.value.setFromMatrix4(new THREE.Matrix4().makeRotationAxis(new V3(.3, .8, .5).normalize(), tod / 24 * 6.2832));
 }
@@ -119,7 +129,7 @@ const shRT = mkRT(1, 1, { type: THREE.FloatType }), shMat = raw(T.SHIP_LIGHT, { 
 function doProbe(sync) {
   const f = fwd(), ax = st.x + f.x * 130, az = st.z + f.z * 130, ox = Math.round(ax / PT) * PT - PN / 2 * PT, oz = Math.round(az / PT) * PT - PN / 2 * PT;
   if (!sync && probeBusy) return; probeMat.uniforms.uOrg.value.set(ox, oz); fsq.draw(probeMat, probeRT); const b = new Float32Array(PN * PN * 4), done = () => probe = { ox, oz, b };
-  if (sync) { renderer.readRenderTargetPixels(probeRT, 0, 0, PN, PN, b); done(); } else { probeBusy = true; renderer.readRenderTargetPixelsAsync(probeRT, 0, 0, PN, PN, b).then(() => { done(); probeBusy = false; }, () => probeBusy = false); }
+  if (sync) { renderer.readRenderTargetPixels(probeRT, 0, 0, PN, PN, b); done(); } else { probeBusy = true; const ep = epoch; renderer.readRenderTargetPixelsAsync(probeRT, 0, 0, PN, PN, b).then(() => { if (ep === epoch) done(); probeBusy = false; }, () => probeBusy = false); }
 }
 function shipShade(sync) { shMat.uniforms.uP.value.set(st.x - terr.origin.x, st.y, st.z - terr.origin.z); if (sync) { fsq.draw(shMat, shRT); renderer.readRenderTargetPixels(shRT, 0, 0, 1, 1, px4); st.shade = px4[0]; } else if (!shBusy) { shBusy = true; fsq.draw(shMat, shRT); renderer.readRenderTargetPixelsAsync(shRT, 0, 0, 1, 1, new Float32Array(4)).then(b => { st.shadeT = b[0]; shBusy = false; }, () => shBusy = false); } }
 function sample(x, z) { if (!probe) return null; const gx = clamp((x - probe.ox) / PT, 0, PN - 1.001), gz = clamp((z - probe.oz) / PT, 0, PN - 1.001), i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, a = k => { const B = probe.b, o = (j * PN + i) * 4 + k; return lerp(lerp(B[o], B[o + 4], fx), lerp(B[o + PN * 4], B[o + PN * 4 + 4], fx), fz); }; const p = probe.b[(j * PN + i) * 4 + 2]; const b = [p % 256, Math.floor(p / 256) % 256, Math.floor(p / 65536)].map(v => v / 255); return { h: Math.max(0, a(0)), wet: a(0) < 0, c: a(3), b: [Math.max(0, 1 - b[0] - b[1] - b[2]), ...b] }; }
@@ -151,7 +161,7 @@ function mapOverlay(w, h, d) {
 // ---------- pantallas de cabina
 const miniRT = new THREE.WebGLRenderTarget(240, 188, { type: THREE.UnsignedByteType, depthBuffer: false }), miniB = new Uint8Array(240 * 188 * 4), miniC = document.createElement('canvas'); miniC.width = 240; miniC.height = 188; let miniT = -9;
 const F = (s, w = 500) => `${w} ${s}px "Saira Semi Condensed", sans-serif`; const CY = '#8fe3ff', AM = '#ffb066', DIM = 'rgba(143,227,255,.35)';
-const BIO = ['Mar de dunas', 'Cañones', 'Montañas', 'Selva']; const zone = () => { const b = st.bio, i = b.indexOf(Math.max(...b)); return st.cold > .55 ? ['Dunas heladas', 'Cañones nevados', 'Cumbres nevadas', 'Bosque nevado'][i] : BIO[i]; };
+const BIO = ['Mar de dunas', 'Cañones', 'Montañas', 'Selva']; const zone = () => { const b = st.bio, i = b.indexOf(Math.max(...b)); return st.cold > .55 ? (W.zones.cold || ['Dunas heladas', 'Cañones nevados', 'Cumbres nevadas', 'Bosque nevado'])[i] : (W.zones.warm || BIO)[i]; };
 function drawPit(t, sync) {
   if (sync || t - miniT > 1) { miniT = t; const k = [map.mpp, map.tx, map.cx, map.cz, map.ok]; map.mpp = 26; map.ok = false; drawMap(miniRT, 240, 188, 240, 188); renderer.readRenderTargetPixels(miniRT, 0, 0, 240, 188, miniB); const im = new ImageData(240, 188); for (let y = 0; y < 188; y++) im.data.set(miniB.subarray((187 - y) * 960, (188 - y) * 960), y * 960); miniC.getContext('2d').putImageData(im, 0, 0);[map.mpp, map.tx, map.cx, map.cz] = k; map.ok = false; }
   const [a, b, c] = pit.screens; const deg = mod(-st.yaw * 57.2958, 360);
@@ -180,7 +190,7 @@ function post() {
 }
 
 // ---------- mandos
-const inp = { x: 0, y: 0, boost: 0, brake: 0 }, keys = {}; let mode = 'fuera', game = 'libre', started = false, paused = false, drag = null, tilt = null, tilt0 = null, useTilt = false, auto = Q.has('auto');
+const inp = { x: 0, y: 0, boost: 0, brake: 0, b: 0, s: 0 }, keys = {}; let mode = 'fuera', game = 'libre', started = false, paused = false, drag = null, tilt = null, tilt0 = null, useTilt = false, auto = Q.has('auto');
 const cams = ['fuera', 'cabina', 'mapa'];
 function setMode(m) { if (m === 'mapa' && mis.on) { if (mode !== m) map.mpp = mis.fit(VW, VH); hideBanner(); } mode = m; document.body.dataset.m = m; document.querySelectorAll('#cams button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === m)); for (const o of ship.children) o.visible = m !== 'cabina'; ship.nose.visible = pit.visible = m === 'cabina'; if (m !== 'cabina') ship.nose.visible = false; ov.hidden = m !== 'mapa' && !mis.on; mis.rackG.visible = mis.on && m !== 'cabina'; map.ok = false; snd.inside = m === 'cabina'; }
 addEventListener('keydown', e => { if (!started) return; if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) setPause(!paused); return; } if (paused) return; keys[e.code] = 1; if (e.code === 'KeyF' && !e.repeat) mis.fire(); if (e.code === 'KeyM' && !e.repeat) toggleMusic(); if (e.code === 'KeyN' && !e.repeat) { const s = wx.cycle(); toast(wx.kind === 'arcoiris' ? 'Tiempo: sol y lluvia. El arcoíris sale de espaldas al sol' : wx.kind === 'arena' ? 'Se acerca una tormenta de arena' : `Tiempo: ${(st.cold > .5 && s.cold || s.name).toLowerCase()}`); } if (e.code === 'KeyC') setMode(cams[(cams.indexOf(mode) + 1) % 3]); if (['ArrowUp', 'ArrowDown', 'Space', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault(); if (e.code === 'KeyT') tod = (tod + 1) % 24; });
@@ -196,7 +206,8 @@ hold($('#boost'), 'boost'); hold($('#brake'), 'brake');
 $('#fire').addEventListener('pointerdown', e => { e.preventDefault(); mis.fire(); }); $('#fire').addEventListener('contextmenu', e => e.preventDefault());
 document.querySelectorAll('#cams button').forEach(b => b.onclick = () => setMode(b.dataset.c));
 const snd = new Sound();
-const wx = new Weather({ scene, shipScene, S, st, terr, snd, clear: W.clouds, movil: quality === 'movil' }, Q.get('tiempo'));
+const plumes = new Plumes({ scene, S, terr, st, renderer, fsq, worldU }); plumes.reset(!!W.lava);
+const wx = new Weather({ scene, shipScene, S, st, terr, snd, world: W, plumes, movil: quality === 'movil' }, Q.get('tiempo'));
 const mus = new Music(), tune = () => snd.setLevel(mus.playing && mus.on ? .35 : .8), toggleMusic = () => { if (game !== 'libre') return; $('#mus').setAttribute('aria-pressed', mus.toggle()); tune(); }; $('#mus').onclick = toggleMusic;
 const mis = new Missions({ scene, S, terr, st, renderer, fsq, worldU, snd, ship, fwd, movil: quality === 'movil', onChange: panel, onMsg: s => toast(s), onBanner: banner });
 $('#snd').onclick = e => { const on = snd.toggle(); e.currentTarget.setAttribute('aria-pressed', on); };
@@ -218,7 +229,7 @@ document.querySelectorAll('.pick button').forEach(b => b.onclick = () => begin(b
 function release() { for (const k in keys) keys[k] = 0; inp.boost = inp.brake = 0; drag = null; stick.hidden = true; document.querySelectorAll('#pads .on').forEach(b => b.classList.remove('on')); }
 function setPause(on) {
   if (!started || on === paused) return; paused = on; release(); $('#pause').hidden = !on; if (Q.has('shot')) return;
-  if (on) { snd.suspend(); $('#pause p').textContent = mis.on ? `Misión ${mis.n} · ${mis.plan.name}` : 'Vuelo libre'; $('#again').hidden = !mis.on; $('#resume').focus(); } else { snd.resume(); document.activeElement?.blur(); }
+  if (on) { snd.suspend(); $('#pause p').textContent = mis.on ? `Misión ${mis.n} · ${mis.plan.name}` : 'Vuelo libre'; $('#pause .w').textContent = W.code ? `${W.name} · Semilla ${W.code}` : W.name; $('#again').hidden = !mis.on; $('#share2').hidden = !W.code; $('#resume').focus(); } else { snd.resume(); document.activeElement?.blur(); }
 }
 function exit() { setPause(false); mus.stop(); snd.suspend(); setTilt(false); mis.stop(); hideBanner(); $('#toast').classList.remove('on'); started = false; document.body.classList.remove('fly', 'mis'); setMode('fuera'); trail.length = 0; }
 $('#stop').onclick = () => setPause(true); $('#resume').onclick = () => setPause(false); $('#exit').onclick = exit;
@@ -254,7 +265,7 @@ function sense(dt, snap) {
 }
 function stepDust(dt) {
   const f = fwd(), low = (1 - ss(14, 48, st.agl)) * (1 - .8 * wx.wet); if (low > 0 && dt > 0) { stepDust.a = (stepDust.a || 0) + dt * 110 * low * clamp(st.speed / 150, .3, 1.6); while (stepDust.a > 1) { stepDust.a--; const o = dust[dustI = (dustI + 1) % DN], side = Math.random() < .5 ? -1 : 1, b = Math.random() * 24 - 20; const x = st.x - f.x * b + Math.cos(st.yaw) * side * (1 + Math.random() * 4), z = st.z - f.z * b - Math.sin(st.yaw) * side * (1 + Math.random() * 4), s = sample(x, z); if (!s) break; const jung = s.b[3] > .5 && !s.wet;
-        o.max = o.life = .55 + Math.random() * .75; o.p.set(x, s.h + .8, z); o.v.set(f.x * st.speed * (.86 + Math.random() * .12) + Math.cos(st.yaw) * side * (4 + Math.random() * 9), 3.5 + Math.random() * 7, f.z * st.speed * (.86 + Math.random() * .12) - Math.sin(st.yaw) * side * (5 + Math.random() * 11)); o.s = 1.8 + Math.random() * 2; o.m = low * (jung ? .12 : s.wet ? .42 : .95); o.r = Math.random() * 6.28; o.c = s.wet || s.c > .5 ? [.85, .9, .95] : s.b[2] > .5 ? [.42, .36, .30] : s.b[1] > .5 ? [.62, .36, .22] : W.sandB.map(v => v * 1.05); } }
+        o.max = o.life = .55 + Math.random() * .75; o.p.set(x, s.h + .8, z); o.v.set(f.x * st.speed * (.86 + Math.random() * .12) + Math.cos(st.yaw) * side * (4 + Math.random() * 9), 3.5 + Math.random() * 7, f.z * st.speed * (.86 + Math.random() * .12) - Math.sin(st.yaw) * side * (5 + Math.random() * 11)); o.s = 1.8 + Math.random() * 2; o.m = low * (jung ? .12 : s.wet ? .42 : .95); o.r = Math.random() * 6.28; o.c = s.wet || s.c > .5 ? [.85, .9, .95] : s.b[2] > .5 ? W.dustM : s.b[1] > .5 ? W.dustC : W.sandB.map(v => v * 1.05); } }
   const O = terr.origin; const ord = dust.filter(o => o.life > 0); for (const o of ord) { o.life -= dt; o.p.addScaledVector(o.v, dt); o.v.multiplyScalar(Math.exp(-dt * .35)); o.v.y += dt * .8; const gs = sample(o.p.x, o.p.z); if (gs && o.p.y < gs.h + .5) o.p.y = gs.h + .5; o.s += dt * (8 + 5 * o.m); }
   const c = S.uCam.value; ord.sort((a, b) => (b.p.x - O.x - c.x) ** 2 + (b.p.z - O.z - c.z) ** 2 - (a.p.x - O.x - c.x) ** 2 - (a.p.z - O.z - c.z) ** 2); dg.instanceCount = ord.length; ord.forEach((o, i) => { const t = 1 - o.life / o.max; dA[0].setXYZ(i, o.p.x - O.x, o.p.y, o.p.z - O.z); dA[1].setXYZW(i, o.s, o.m * ss(0, .12, t) * (1 - ss(.30, 1, t)) * .62, o.r, o.r); dA[2].setXYZ(i, ...o.c); }); dA.forEach(a => a.needsUpdate = true); dustMesh.visible = ord.length > 0;
 }
@@ -277,7 +288,7 @@ function place(dt, snap) {
 let envT = -99;
 function draw(dt, snap) {
   const t = S.uTime.value; updateSky(snap); const O = terr.origin; terr.update(st.x, st.z, S.uKey.value, snap); shipShade(snap); doProbe(false); S.uWp.value.set(mod(O.x, 4096), mod(O.z, 4096)); S.uCloudO.value.set(mod(O.x + t * 9, 24576), mod(O.z + t * 4, 24576));
-  place(dt, snap); stepDust(dt); S.uGlow.value = 1 / Math.max(exposure, .02); mis.place(); wx.place(fwd().multiplyScalar(st.speed), Math.tan(cam.fov * Math.PI / 360), VH * DPR, mode === 'cabina'); shipScene.environmentIntensity = 1 + wx.flash * 1.2;
+  place(dt, snap); stepDust(dt); S.uGlow.value = 1 / Math.max(exposure, .02); mis.place(); plumes.place(snap); wx.place(fwd().multiplyScalar(st.speed), Math.tan(cam.fov * Math.PI / 360), VH * DPR, mode === 'cabina'); shipScene.environmentIntensity = 1 + wx.flash * 1.2;
   for (const p of plants) { const c = S.uCam.value, s = p.step, ix = Math.floor((O.x + c.x) / s) - p.n / 2, iz = Math.floor((O.z + c.z) / s) - p.n / 2; p.u.uGridIdx.value.set(ix, iz); p.u.uGridO.value.set(ix * s - O.x, iz * s - O.z); }
   if (mode === 'mapa') { drawMap(null, VW, VH, VW, VH); mapOverlay(VW, VH, Math.min(devicePixelRatio || 1, 2)); return; }
   if (snap || t - envT > 4) { envT = t; updateEnv(); }
@@ -296,15 +307,36 @@ function jump(o) { Object.assign(st, { boost: 0, thr: .5, shadeT: undefined }, o
 const hud = { v: $('#v'), a: $('#a'), z: $('#z'), h: $('#h') };
 function readout() { hud.v.textContent = Math.round(st.speed * 3.6); hud.a.textContent = Math.round(st.agl); hud.z.textContent = zone(); const m = Math.floor(tod * 60); hud.h.textContent = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}${wx.label && ' · ' + wx.label}`; if (mis.on) panel(); }
 
-resize(); jump({ ...W.start }); setMode('fuera');
-window.NAVE = { wx, mis, mus, snd, begin, exit, pause: setPause, st, S, scan, jump, setMode, THREE, map, trail, inp, renderer, sample, world: W, set custom(c) { custom = c; }, set tod(v) { tod = v; }, get tod() { return tod; }, get exposure() { return exposure; }, fly, sense,
+// ---------- mundos por semilla: se cambian sin recargar, y desde la portada se ven detrás del menú
+let fresh = true; const startOf = w => w.start || (w.start = findStart(w, scan(0, 0, 220)));
+function setWorld(w) {
+  W = w; epoch++; applyWorld(); terr.reset(); plumes.reset(!!W.lava); probe = null; map.ok = false; miniT = envT = -99; if (!Q.has('hora')) tod = W.hour ?? 17.4;
+  dust.forEach(o => o.life = 0); jump({ ...startOf(W) }); wx.setWorld(W); fresh = true; showWorld();
+}
+function showWorld() { $('#toast').classList.remove('on'); $('#intro h1').textContent = W === WORLDS.primero ? 'Vuelo sobre dunas' : 'Vuelo infinito'; $('#wname').textContent = W.name; $('#seed').value = W.code || ''; $('#orig').hidden = W === WORLDS.primero; $('#share').hidden = !W.code; }
+// Comparte el mundo: menú del sistema en móvil, portapapeles en ordenador. Incrustado en otra página no hay enlace propio y se comparte solo la semilla
+async function share() {
+  const url = window.top === window && /^http/.test(location.protocol) ? location.origin + location.pathname + '?semilla=' + encodeURIComponent(W.code) : '', text = `${W.name} en Vuelo infinito. Semilla: ${W.code}`;
+  if (navigator.share && matchMedia('(pointer:coarse)').matches) try { await navigator.share({ title: 'Vuelo infinito', text, ...(url && { url }) }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  try { await navigator.clipboard.writeText(url ? `${text}\n${url}` : text); toast(url ? 'Enlace del mundo copiado' : 'Semilla copiada'); } catch { toast(`Semilla: ${W.code}`); }
+}
+$('#share').onclick = $('#share2').onclick = share;
+function useSeed(text) {
+  const code = cleanSeed(text); setWorld(code ? makeWorld(code) : WORLDS.primero);
+  try { const u = new URL(location.href); u.searchParams.delete('mundo'); if (code) u.searchParams.set('semilla', code); else u.searchParams.delete('semilla'); history.replaceState(null, '', u); } catch { } // así el enlace se puede compartir
+}
+$('#newmap').onclick = () => useSeed(newSeed()); $('#orig').onclick = () => useSeed('');
+$('#world').onsubmit = e => { e.preventDefault(); const s = $('#seed'); if (!cleanSeed(s.value)) { s.focus(); toast('Escribe una semilla: vale cualquier palabra o número'); return; } s.blur(); useSeed(s.value); };
+
+resize(); if (W.hour && !Q.has('hora')) tod = W.hour; jump({ ...startOf(W) }); setMode('fuera'); showWorld();
+window.NAVE = { wx, plumes, useSeed, mis, mus, snd, begin, exit, pause: setPause, st, S, scan, jump, setMode, THREE, map, trail, inp, renderer, sample, get world() { return W; }, set custom(c) { custom = c; }, set tod(v) { tod = v; }, get tod() { return tod; }, get exposure() { return exposure; }, fly, sense,
   shot(dt = 0) { S.uTime.value += dt; draw(0, true); readout(); renderer.getContext().finish(); },
   sim(sec, h = 1 / 30) { for (let t = 0; t < sec; t += h) { S.uTime.value += h; doProbe(true); fly(h); sense(h); mis.step(h, true); wx.step(h); stepDust(h); chase.yaw = lerp(chase.yaw, st.yaw, 1 - Math.exp(-h * 4)); chase.pitch = lerp(chase.pitch, st.pitch, 1 - Math.exp(-h * 3.4)); chase.roll = lerp(chase.roll, st.roll, 1 - Math.exp(-h * 3)); if (!(Math.round(t / h) % 15)) trail.push([st.x, st.z]); } },
    frame(dt) { S.uTime.value += dt; readInput(dt); doProbe(true); fly(dt); sense(dt); mis.step(dt, true); wx.step(dt); draw(dt, false); } };
 document.body.classList.add('ready');
 if (!Q.has('shot')) {
-  let last = performance.now(), tr = 0, first = true, slow = 0, frames = 0, acc = 0;
-  const loop = now => { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 0, .05); acc += now - last; last = now; if (document.hidden) return; if (paused) { frames = 0; acc = 0; if (dirty) { dirty = false; draw(0, false); } return; } S.uTime.value += dt; tod = (tod + dt * 24 / DAY * (keys.KeyT ? 0 : 1)) % 24; readInput(dt); if (!started) { inp.x = Math.sin(S.uTime.value * .15) * .25; inp.y = clamp((190 - st.agl) * .004, -.25, .4); inp.b = inp.s = 0; } fly(dt); sense(dt); mis.step(dt); wx.step(dt); if (bannerT && (bannerT -= dt) <= 0) hideBanner(); draw(dt, first); first = false; if ((tr += dt) > .5) { tr = 0; trail.push([st.x, st.z]); if (trail.length > 900) trail.shift(); readout(); } snd.update(dt, st, inp); mus.update(S.uNight.value);
+  let last = performance.now(), tr = 0, slow = 0, frames = 0, acc = 0;
+  const loop = now => { requestAnimationFrame(loop); const dt = clamp((now - last) / 1000, 0, .05); acc += now - last; last = now; if (document.hidden) return; if (paused) { frames = 0; acc = 0; if (dirty) { dirty = false; draw(0, false); } return; } S.uTime.value += dt; tod = (tod + dt * 24 / DAY * (keys.KeyT ? 0 : 1)) % 24; readInput(dt); if (!started) { inp.x = Math.sin(S.uTime.value * .15) * .25; inp.y = clamp((190 - st.agl) * .004, -.25, .4); inp.b = inp.s = 0; } fly(dt); sense(dt); mis.step(dt); wx.step(dt); if (bannerT && (bannerT -= dt) <= 0) hideBanner(); draw(dt, fresh); fresh = false; if ((tr += dt) > .5) { tr = 0; trail.push([st.x, st.z]); if (trail.length > 900) trail.shift(); readout(); } snd.update(dt, st, inp); mus.update(S.uNight.value);
     if (++frames === 90) { const f = acc / frames; if (f > 26 && scale > .5) { scale = Math.max(.5, scale * .82); resize(); } else if (f < 14 && scale < 1) { scale = Math.min(1, scale * 1.08); resize(); } frames = 0; acc = 0; } };
   requestAnimationFrame(loop);
 }

@@ -29,6 +29,8 @@ float gn(vec2 p, uint s){ return gnd(p,s).x; }
 export const WORLD = /* glsl */`
 uniform vec4 uBias;      // dunas, cañón, montaña, selva
 uniform float uColdBias;
+uniform vec4 uRel;       // altura de cada relieve
+uniform float uVolc, uLava, uCrater, uDry; // montañas volcánicas, lava, cráteres de impacto, sin mares
 uniform float uTexel;    // tamaño del texel del nivel: se omiten octavas que no caben
 
 float oct(float wl){ return smoothstep(2.0, 5.0, wl/uTexel); }
@@ -145,7 +147,7 @@ float jungleH(vec2 p){
     float t = 1.0 - smoothstep(R*0.50, R*0.98, d); t = mix(t, sqrt(max(t,0.0)), 0.45);
     tw = max(tw, t*(0.75+0.25*t)*(150.0+300.0*r.x));
   }
-  h += tw*zone*(1.0-0.80*smoothstep(13.0,55.0,uTexel));
+  h += tw*uRel.w*zone*(1.0-0.80*smoothstep(13.0,55.0,uTexel));
   // río serpenteante
   vec2 m = p + 520.0*vec2(gn(p/2300.0,121u), gn(p/2300.0,122u));
   float r = abs(gn(m/5200.0,123u));
@@ -156,16 +158,54 @@ float jungleH(vec2 p){
   return h;
 }
 
+// Volcanes: conos con cráter, coladas y ríos de lava. L: lava (0..1). El sorteo de conos se repite en plumes.js
+float volcanoH(vec2 p, out float L){
+  float h = 45.0 + 75.0*gn(p/2600.0,131u) + 26.0*gn(p/900.0,132u); L = 0.0;
+  float ri = 1.0-2.0*abs(gn(p/230.0 + 0.6*gn(p/400.0,133u),134u)); h += 9.0*ri*oct(230.0) + 3.4*(1.0-2.0*abs(gn(p/61.0,140u)))*oct(61.0) + 0.9*gn(p/15.0,141u)*oct(15.0);
+  vec2 q = p/7400.0; ivec2 fl = ivec2(floor(q)); float cone = 0.0;
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+    ivec2 c = fl+ivec2(x,y); vec2 r = hash2(c,135u), r2 = hash2(c,136u); if(r2.x > 0.82) continue;
+    vec2 e = (q-vec2(c)-0.2-0.6*r)*7400.0; float d = length(e), R = 1500.0+1700.0*r2.y; if(d > R*1.45) continue;
+    vec2 u = e/max(d,1.0); float H = R*(0.31+0.11*r.y), rim = 0.10+0.05*r.x; float t = d/R; t *= 1.0+0.16*gn(e/900.0+r*9.0,137u)*smoothstep(rim,rim*3.0,t);
+    float rg = abs(gn(u*4.0+r*31.0,138u))*0.62 + abs(gn(u*11.0+r*17.0+e/2600.0,139u))*0.40;
+    float s = max(1.0-t,0.0), v = H*pow(s,2.0)*(1.0-0.34*rg*smoothstep(rim,rim*3.5,t)); float top = H*(1.0-rim)*(1.0-rim), dp = 45.0+70.0*r2.y;
+    v = mix(v, top-dp, smoothstep(rim*1.02,rim*0.62,t));
+    if(r2.x < 0.55 && uLava > 0.0){
+      float l = smoothstep(rim*0.78,rim*0.55,t);
+      for(int k=0;k<2;k++){ float a = 6.2831853*(k==0?r.y:r2.y*3.7+0.31); vec2 f = vec2(cos(a),sin(a)); float al = dot(e,f), ac = dot(e,vec2(-f.y,f.x)) + 0.14*al*gn(vec2(al/620.0,r.x*50.0+float(k)*9.0),142u);
+        float w = max(20.0+0.022*al, uTexel*0.8); float g = smoothstep(w*1.7,w*0.5,abs(ac))*smoothstep(rim*R*0.95,rim*R*1.1,al)*smoothstep(R*1.35,R*(0.8+0.4*r.x),al); v -= 9.0*g; l = max(l,g); }
+      L = max(L,l); }
+    cone = max(cone, v); }
+  h = h*(1.0-0.5*smoothstep(0.0,300.0,cone)) + cone;
+  vec2 m = p + 480.0*vec2(gn(p/2100.0,143u), gn(p/2100.0,144u)); float g = uLava*smoothstep(0.0,0.12,gn(p/9500.0,146u))*(1.0-smoothstep(60.0,140.0,cone)); // ríos en el llano
+  if(g > 0.0){ float w = 0.0065+uTexel*0.00012, f = g*smoothstep(w*1.9,w*0.8,abs(gn(m/6100.0,145u))); h -= 10.0*f; L = max(L,f); }
+  return h;
+}
+// Cráteres de impacto en tres tamaños
+float cratersH(vec2 p){
+  float h = 0.0, C = 6400.0;
+  for(int k=0;k<3;k++){ if(C*0.12 < uTexel*2.0) break; vec2 q = p/C+float(k)*0.37; ivec2 fl = ivec2(floor(q));
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){ ivec2 c = fl+ivec2(x,y); vec2 r = hash2(c,150u+uint(k)*2u), r2 = hash2(c,151u+uint(k)*2u); if(r2.x > 0.66) continue;
+      vec2 e = q-vec2(c)-0.2-0.6*r; float Rn = 0.09+0.25*r2.y*r2.y, d = length(e)/Rn; if(d > 1.75) continue; d *= 1.0+0.10*gn(e/Rn*1.4+r*40.0,157u);
+      float D = min(Rn*C*0.27,230.0)*(0.55+0.45*r.x), rim = 0.24*D; float b = d < 1.0 ? max((d*d-1.0)*D+rim, mix(-0.60*D,(d*d-1.0)*D+rim,0.12)) : rim*exp(-(d-1.0)*(d-1.0)/0.055);
+      if(k==0) b += 0.32*D*exp(-d*d/0.016); h += b; }
+    C *= 0.27; }
+  return h;
+}
+
 // h, erosión, pesos empaquetados, frío
 vec4 world(vec2 p){
   float cold; vec4 w = climate(p, cold);
   vec4 k = max(w-0.004, 0.0); k /= (k.x+k.y+k.z+k.w);
   float base = 60.0 + 60.0*gn(p/13000.0, 1u);
   float h = base, ero = 0.5, wall = 0.0;
-  if(k.x>0.0) h += k.x*(dunesH(p) + 70.0);
-  if(k.y>0.0) h += k.y*(canyonH(p, wall) + 60.0);
-  if(k.z>0.0){ float e; h += k.z*(mountainH(p, e) + 60.0); ero = mix(0.5, e, k.z); }
+  if(k.x>0.0) h += k.x*(dunesH(p)*uRel.x + 70.0);
+  if(k.y>0.0) h += k.y*(canyonH(p, wall)*uRel.y + 60.0);
+  if(k.z>0.0 && uVolc>0.5){ float l; h += k.z*(volcanoH(p, l) + 60.0); ero = 0.5 + 2.0*l*k.z; } // la lava viaja en el canal de erosión
+  else if(k.z>0.0){ float e; h += k.z*(mountainH(p, e)*uRel.z + 60.0); ero = mix(0.5, e, k.z); }
   if(k.w>0.0) h += k.w*(jungleH(p) - base*0.9);
+  if(uCrater>0.0) h += uCrater*cratersH(p);
+  if(uDry>0.5 && h<40.0) h = 3.0 + 37.0*exp((h-40.0)/37.0); // sin mares: los fondos quedan como lechos secos
   vec3 b = floor(k.yzw*255.0+0.5);
   return vec4(h, ero, b.x + b.y*256.0 + b.z*65536.0, cold);
 }

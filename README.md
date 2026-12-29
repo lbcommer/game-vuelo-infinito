@@ -11,6 +11,8 @@ Juego de navegador para volar por placer: una nave pequeña y afilada sobre un m
 | ![Tormenta eléctrica](capturas/12_tormenta.jpg) | ![Lluvia en la selva](capturas/13_lluvia.jpg) |
 | ![Llega una tormenta de arena](capturas/14_arena.jpg) | ![Arcoíris sobre la selva](capturas/15_arcoiris.jpg) |
 | ![Gotas en el cristal de la cabina](capturas/16_gotas.jpg) | |
+| ![Mundo generado: hielo y fuego con aurora](capturas/17_hielo_y_fuego.jpg) | ![Mundo generado: Marte](capturas/18_marte.jpg) |
+| ![Lluvia de ceniza](capturas/19_ceniza.jpg) | ![Portada con la semilla del mundo](capturas/20_portada.jpg) |
 | ![Misión: ataque a una fábrica](capturas/10_mision.jpg) | ![Objetivos en el mapa](capturas/11_mapa_objetivos.jpg) |
 
 ## Jugar
@@ -37,11 +39,21 @@ El control por inclinación del iPhone necesita HTTPS. Sin él, se pilota arrast
 
 La pausa permite continuar, reiniciar la misión o salir al menú. El juego también se pausa solo al cambiar de pestaña o de aplicación.
 
+### Mundos y semillas
+
+En la portada, **Generar nuevo mapa** crea un mundo al azar y muestra su semilla. También se puede escribir una semilla propia (cualquier palabra o número, hasta 24 caracteres; mayúsculas y minúsculas dan igual) y pulsar **Construir**. La misma semilla da siempre el mismo mundo.
+
+Cada semilla elige un paisaje: desierto, montañas, mundo helado, tierra volcánica, selva, Marte, un mundo de contrastes o una mezcla con sentido, como montañas nevadas, selva volcánica o hielo y fuego. Cambian el relieve, los colores, el cielo y la vegetación.
+
+**Compartir**, en la portada y en la pausa, envía o copia un enlace del tipo `?semilla=ABC234` que abre directamente ese mundo.
+
 ### Tiempo
 
 El cielo cambia solo: se nubla, llueve o nieva según el frío de la zona, y a veces hay tormenta eléctrica, con truenos que tardan más cuanto más lejos cae el rayo. En la selva llueve a menudo; en las dunas, poco.
 
 En dunas y cañones puede llegar una tormenta de arena: un muro de polvo que se ve venir, te envuelve y pasa. Volando alto se sale por encima. Con lluvia, el cristal de la cabina se llena de gotas. Y si al escampar llueve con sol, sale el arcoíris, siempre de espaldas al sol.
+
+En los mundos generados, el tiempo va con el paisaje: en Marte no llueve y solo hay polvo, en los volcanes cae ceniza con rayos sobre el cráter, en los mundos helados nieva y hay auroras de noche, y las tormentas de arena quedan para los desiertos.
 
 ### Mandos
 
@@ -58,7 +70,7 @@ En dunas y cañones puede llegar una tormenta de arena: un muro de polvo que se 
 | Adelantar una hora | T | |
 | Ampliar el mapa | Rueda del ratón | Pellizcar |
 
-Parámetros de la dirección: `?q=movil` o `?q=alta` fuerza la calidad gráfica, `?hora=17.5` fija la hora de inicio y `?tiempo=despejado`, `nublado`, `lluvia`, `tormenta`, `arcoiris` o `arena` deja fijo ese tiempo.
+Parámetros de la dirección: `?semilla=` abre el mundo de esa semilla, `?q=movil` o `?q=alta` fuerza la calidad gráfica, `?hora=17.5` fija la hora de inicio y `?tiempo=despejado`, `nublado`, `lluvia`, `tormenta`, `arcoiris`, `arena` o `ceniza` deja fijo ese tiempo.
 
 ## Desarrollo
 
@@ -71,7 +83,8 @@ npm run build   # genera index.html
 
 | Archivo | Contenido |
 |---|---|
-| `src/worlds.js` | Parámetros de cada mundo: semilla, reparto de zonas, colores, atmósfera |
+| `src/worlds.js` | Parámetros de cada mundo (reparto de zonas, colores, atmósfera, tiempo) y generador por semilla |
+| `src/plumes.js` | Penachos de humo de los volcanes activos |
 | `src/glsl_terrain.js` | Generación del relieve en la GPU, sombras y texturas de detalle |
 | `src/terrain.js` | Relieve por niveles concéntricos que se rellena según avanza la nave |
 | `src/glsl_scene.js` | Cielo, terreno, vegetación, agua, polvo, mapa y revelado final |
@@ -92,4 +105,4 @@ Primer prototipo. Pendiente de comprobar en un iPhone real: fluidez, sonido y co
 
 Puntos flojos conocidos: los árboles vistos muy de cerca y algunos ríos que se cortan.
 
-Ideas para más adelante: generador de mundos, defensas enemigas y competición contrarreloj.
+Ideas para más adelante: defensas enemigas y competición contrarreloj.
